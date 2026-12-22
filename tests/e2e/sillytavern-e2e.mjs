@@ -118,8 +118,7 @@ try {
                 ? getComputedStyle(summaryDialog.querySelector('button[type="submit"]')).backgroundColor : '',
         } : null;
         if (summaryTextarea) {
-            summaryTextarea.value = 'A manually edited summary.
-Second line remains editable.';
+            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.'
             summaryDialog.querySelector('button[type="submit"]')?.click();
             await new Promise(resolve => setTimeout(resolve, 20));
         }
