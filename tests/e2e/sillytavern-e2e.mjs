@@ -55,10 +55,25 @@ try {
         // Expand its content for deterministic layout measurements in this mobile E2E.
         const panel = document.querySelector('#chapterbuilder-panel');
         const settingsHost = document.querySelector('#extensions_settings2');
-        if (settingsHost) settingsHost.style.width = '100%';
-        if (panel) panel.style.width = '100%';
+        if (settingsHost) {
+            settingsHost.style.display = 'block';
+            settingsHost.style.width = '360px';
+            settingsHost.style.maxWidth = '100vw';
+        }
+        if (panel) {
+            panel.style.display = 'block';
+            panel.style.width = '100%';
+        }
+        const drawer = panel?.querySelector('.inline-drawer');
+        if (drawer) {
+            drawer.style.display = 'block';
+            drawer.style.width = '100%';
+        }
         const drawerContent = panel?.querySelector('.inline-drawer-content');
-        if (drawerContent) drawerContent.style.display = 'block';
+        if (drawerContent) {
+            drawerContent.style.display = 'block';
+            drawerContent.style.width = '100%';
+        }
         await new Promise(resolve => setTimeout(resolve, 350));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
