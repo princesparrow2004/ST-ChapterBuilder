@@ -82,6 +82,62 @@ test('archived context replacement excludes originals and injects each summary o
     assert.equal(output[1].mes, 'three');
 });
 
+test('all archived chapter summaries remain in context while active messages stay live', () => {
+    const chat = fixtureChat(['chapter one', 'chapter two', 'active chapter']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `multi-${++i}`; })());
+    const state = createEmptyState();
+    const first = createChapter(state, 'One');
+    const firstScene = createScene(state, first);
+    addMessageToActiveScene(state, { id: chat[0].extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(chat[0]) });
+    firstScene.status = 'closed';
+    first.status = CLOSING;
+    archiveChapter(state, first.id, 'First chapter summary.');
+
+    const second = createChapter(state, 'Two');
+    const secondScene = createScene(state, second);
+    addMessageToActiveScene(state, { id: chat[1].extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(chat[1]) });
+    secondScene.status = 'closed';
+    second.status = CLOSING;
+    archiveChapter(state, second.id, 'Second chapter summary.');
+
+    const active = createChapter(state, 'Three');
+    createScene(state, active);
+    addMessageToActiveScene(state, { id: chat[2].extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(chat[2]) });
+
+    const output = buildContextChat(chat, state);
+    assert.equal(output.length, 3);
+    assert.match(output[0].mes, /First chapter summary/);
+    assert.match(output[1].mes, /Second chapter summary/);
+    assert.equal(output[2].mes, 'active chapter');
+});
+
+test('archived summary is still injected when a prompt omits its source message', () => {
+    const transcript = fixtureChat(['archived only message', 'active message']);
+    ensureMessageAnchors(transcript, (() => { let i = 0; return () => `omitted-${++i}`; })());
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    addMessageToActiveScene(state, { id: transcript[0].extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(transcript[0]) });
+    scene.status = 'closed';
+    chapter.status = CLOSING;
+    archiveChapter(state, chapter.id, 'Archived recap.');
+    const output = buildContextChat([transcript[1]], state);
+    assert.equal(output.length, 2);
+    assert.match(output[0].mes, /Archived recap/);
+    assert.equal(output[1].mes, 'active message');
+});
+
+test('archived chapter with no valid replacement summary fails closed', () => {
+    const chat = fixtureChat(['archived']);
+    ensureMessageAnchors(chat);
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    createScene(state, chapter);
+    chapter.status = ARCHIVED;
+    chapter.summary = '';
+    assert.throws(() => buildContextChat(chat, state), /no valid replacement summary/);
+});
+
 test('unarchived active messages remain unchanged', () => {
     const chat = fixtureChat();
     ensureMessageAnchors(chat);
