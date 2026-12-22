@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+
+try {
+    await page.goto('http://127.0.0.1:8000', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext), { timeout: 60_000 });
+
+    const result = await page.evaluate(async () => {
+        const originalGetContext = window.SillyTavern.getContext;
+        let anchorCounter = 0;
+        const transcript = [
+            { name: 'User', is_user: true, mes: 'The party enters the old city.', extra: { chapterBuilderAnchor: 'old-1' } },
+            { name: 'Guard', is_user: false, mes: 'The city gates close.', extra: { chapterBuilderAnchor: 'old-2' } },
+            { name: 'User', is_user: true, mes: 'They search for an inn.', extra: { chapterBuilderAnchor: 'active-1' } },
+        ];
+        const context = {
+            chat: transcript,
+            chatMetadata: { integrity: 'browser-e2e' },
+            extensionSettings: { chapterBuilder: { enabled: true, automaticDetection: true, assessmentMode: 'local-only', maxAssessmentsPerHour: 0 } },
+            eventTypes: {},
+            eventSource: { on() {}, off() {} },
+            uuidv4: () => `browser-anchor-${++anchorCounter}`,
+            getCurrentChatId: () => 'browser-e2e',
+            saveChat: async () => {},
+            saveMetadata: async () => {},
+            saveSettingsDebounced: () => {},
+            renderExtensionTemplateAsync: async () => '',
+            generateRaw: async () => JSON.stringify({ title: 'unused', summary: 'unused' }),
+            characters: [],
+            groups: [],
+        };
+        window.SillyTavern.getContext = () => context;
+
+        const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
+        const extension = await import(extensionUrl);
+        await extension.activate();
+
+        context.chatMetadata.stChapterBuilder = {
+            version: 1,
+            activeChapterId: 'chapter-current',
+            activeSceneId: 'scene-current',
+            chapters: [
+                {
+                    id: 'chapter-old',
+                    title: 'Chapter One',
+                    status: 'archived',
+                    sceneIds: ['scene-old'],
+                    messageAnchors: [{ id: 'old-1', fingerprint: 'f1' }, { id: 'old-2', fingerprint: 'f2' }],
+                    summary: 'The party enters the old city and the gates close.',
+                    createdAt: 1,
+                    updatedAt: 1,
+                },
+                {
+                    id: 'chapter-current',
+                    title: 'Chapter Two',
+                    status: 'active',
+                    sceneIds: ['scene-current'],
+                    messageAnchors: [{ id: 'active-1', fingerprint: 'f3' }],
+                    summary: '',
+                    createdAt: 2,
+                    updatedAt: 2,
+                },
+            ],
+            scenes: [
+                { id: 'scene-old', title: 'Old scene', chapterId: 'chapter-old', status: 'closed', messageAnchors: [{ id: 'old-1', fingerprint: 'f1' }, { id: 'old-2', fingerprint: 'f2' }], summary: '' },
+                { id: 'scene-current', title: 'Current scene', chapterId: 'chapter-current', status: 'active', messageAnchors: [{ id: 'active-1', fingerprint: 'f3' }], summary: '' },
+            ],
+        };
+
+        const promptChat = transcript.map(message => ({ ...message, extra: { ...message.extra } }));
+        let aborted = false;
+        await window.chapterBuilderGenerateInterceptor(promptChat, 4096, () => { aborted = true; }, 'normal');
+
+        const output = {
+            interceptorLoaded: typeof window.chapterBuilderGenerateInterceptor === 'function',
+            aborted,
+            promptMessages: promptChat.map(message => message.mes),
+            transcriptMessages: context.chat.map(message => message.mes),
+            summaryMarker: promptChat[0]?.extra?.chapterBuilderInjectedSummary ?? null,
+            extensionPanelMounted: Boolean(document.getElementById('chapterbuilder-panel')),
+        };
+        extension.onDisable();
+        window.SillyTavern.getContext = originalGetContext;
+        return output;
+    });
+
+    assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
+    assert.equal(result.aborted, false, 'valid archived state must not abort generation');
+    assert.equal(result.promptMessages.length, 2, 'two archived messages must collapse to one summary plus the active message');
+    assert.match(result.promptMessages[0], /party enters the old city/);
+    assert.equal(result.promptMessages[1], 'They search for an inn.');
+    assert.equal(result.transcriptMessages.length, 3, 'SillyTavern transcript must remain unchanged');
+    assert.deepEqual(result.transcriptMessages, [
+        'The party enters the old city.',
+        'The city gates close.',
+        'They search for an inn.',
+    ]);
+    assert.equal(result.summaryMarker, 'chapter-old');
+    if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
+    console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
+} finally {
+    await browser.close();
+}
