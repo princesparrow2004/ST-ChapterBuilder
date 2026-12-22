@@ -471,7 +471,7 @@ function renderPanel() {
     const list = root.querySelector('[data-chapter-list]');
     const status = root.querySelector('[data-status]');
     if (!list || !status) return;
-    status.textContent = `${state.chapters.length} chapters · ${state.scenes.length} scenes`;
+    status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'}`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
         const item = document.createElement('section');

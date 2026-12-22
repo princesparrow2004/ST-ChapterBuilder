@@ -50,6 +50,28 @@ try {
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
         await extension.activate();
+        document.querySelector('#chapterbuilder-panel .inline-drawer-toggle')?.click();
+        // Move the mounted settings panel into a visible, phone-width fixture so
+        // the browser measures real CSS widths rather than SillyTavern's hidden tab.
+        const panel = document.querySelector('#chapterbuilder-panel');
+        if (panel) {
+            document.body.append(panel);
+            panel.style.display = 'block';
+            panel.style.boxSizing = 'border-box';
+            panel.style.width = '360px';
+            panel.style.maxWidth = '100vw';
+        }
+        const drawer = panel?.querySelector('.inline-drawer');
+        if (drawer) {
+            drawer.style.display = 'block';
+            drawer.style.width = '100%';
+        }
+        const drawerContent = panel?.querySelector('.inline-drawer-content');
+        if (drawerContent) {
+            drawerContent.style.display = 'block';
+            drawerContent.style.width = '100%';
+        }
+        await new Promise(resolve => setTimeout(resolve, 350));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
@@ -126,6 +148,12 @@ try {
                 overflowWrap: getComputedStyle(button).overflowWrap,
             })),
             mobileActionLayout: getComputedStyle(document.querySelector('[data-chapter-list] .cb-actions')).display,
+            mobileToolbarWidth: Math.round(document.querySelector('#chapterbuilder-panel .cb-toolbar').getBoundingClientRect().width),
+            mobileToolbarButtons: [...document.querySelectorAll('#chapterbuilder-panel .cb-toolbar button')].map(button => ({
+                label: button.textContent,
+                width: Math.round(button.getBoundingClientRect().width),
+            })),
+            statusText: document.querySelector('[data-status]')?.textContent ?? '',
             panelBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel')).backgroundColor,
             numberInputBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).backgroundColor,
             numberInputColor: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).color,
@@ -136,6 +164,7 @@ try {
         return output;
     }, { settingsHtml: settingsTemplate, styles: extensionStyles });
 
+    console.log('MOBILE_TOOLBAR_METRICS', JSON.stringify({ toolbarWidth: result.mobileToolbarWidth, buttons: result.mobileToolbarButtons, statusText: result.statusText }));
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
     assert.equal(result.promptMessages.length, 2, 'two archived messages must collapse to one summary plus the active message');
@@ -156,6 +185,11 @@ try {
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
     assert.ok(result.mobileActionButtons.length >= 2);
+    assert.equal(result.mobileToolbarButtons.length, 3, 'all three primary chapter controls must be present');
+    assert.ok(result.mobileToolbarWidth > 120, 'the primary action toolbar must retain a usable mobile width');
+    assert.ok(result.mobileToolbarButtons.every(button => button.width >= 100 && button.width >= result.mobileToolbarWidth * 0.9),
+        'New scene, Close & start chapter, and Archive current chapter must each fill the mobile toolbar width');
+    assert.equal(result.statusText, '1 chapter · 1 scene', 'singular counts must use singular nouns');
     assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
     assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.panelBackground, 'rgb(0, 0, 0)', 'the extension panel must use a true AMOLED black background');
