@@ -10,6 +10,8 @@ export function createSummarizer({
     getChatToken = () => null,
     isCurrentChat = () => true,
     onStatus = () => {},
+    onBeforeRequest = () => null,
+    onAfterRequest = () => {},
 }) {
     let internalCallDepth = 0;
 
@@ -24,6 +26,19 @@ export function createSummarizer({
 
     function isInternalCall() {
         return internalCallDepth > 0;
+    }
+
+
+    async function runGeneration(kind, prompt, systemPrompt) {
+        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
+        try {
+            const result = await runGeneration('summary', prompt, systemPrompt);
+            onAfterRequest(ticket, result);
+            return result;
+        } catch (error) {
+            onAfterRequest(ticket, null);
+            throw error;
+        }
     }
 
     async function generateSummary(prompt, chatToken, systemPrompt = SYSTEM_PROMPT) {
@@ -63,7 +78,7 @@ export function createSummarizer({
             if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
             const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\n\n');
             const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`;
-            const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
+            const result = await runGeneration('summary', prompt, SYSTEM_PROMPT);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
             const latestMessages = new Map(getContext().chat.map(message => [message?.extra?.chapterBuilderAnchor, message]));
             for (const snapshot of snapshots) {
@@ -198,10 +213,8 @@ export function createSummarizer({
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
             ].join('\n\n');
-            const result = await getContext().generateRaw({
-                systemPrompt: 'You are a conservative narrative continuity classifier.',
-                prompt,
-            });
+            const systemPrompt = 'You are a conservative narrative continuity classifier.';
+            const result = await runGeneration('boundary-assessment', prompt, systemPrompt);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed during boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             const clean = String(raw)
