@@ -157,7 +157,7 @@
 - [ ] Support mobile layouts and narrow screens.
 - [ ] Avoid duplicate event listeners, stale UI, and repeated rendering work.
 - [ ] Expose summary queue state and errors without blocking normal chat use.
-- [ ] Make automatic detection, confirmation, summary trigger, and summary connection settings understandable and reversible.
+- [ ] Provide a complete, usable configuration surface for connection profiles, provider/model selection, prompts, scan policies, chapter rules, summaries, queue behavior, and budgets; settings must persist and load correctly across reloads.
 
 ## 9. Privacy, security, and performance
 
@@ -188,7 +188,8 @@
 - [ ] Test regenerating an earlier archived chapter's summary while later chapters exist, including downstream summary invalidation and chronological context ordering; verify no chapter is reopened.
 - [ ] Test per-message local detection, adaptive LLM escalation, optional every-message LLM assessment, batching/cache behavior, and configured cost/usage limits.
 - [ ] Test internal summary/detection calls for self-interception, message stripping, and recursive-trigger prevention.
-- [x] Unit-test the configured `scan` value on injected chapter summaries. [ ] Verify actual World Info/Lorebook trigger behavior and scan ordering in a live SillyTavern runtime.
+- [x] Unit-test the configured `scan` value on injected chapter summaries.
+- [ ] Verify actual World Info/Lorebook trigger behavior and scan ordering in a live SillyTavern runtime.
 - [ ] Test and document `dryRun`, token counter, and prompt-preview behavior against actual generation.
 - [ ] Test every supported SillyTavern generation path and document any unsupported path.
 - [ ] Test archived-summary regeneration from stored source-message anchors without restoring source messages to live AI context.
@@ -217,3 +218,87 @@
 - [ ] Record the exact Scenario Importer/Exporter formats and source revisions used for compatibility.
 - [ ] Track each finding as confirmed, suspected, or not yet tested.
 - [ ] Keep this checklist updated as implementation and runtime tests progress.
+
+
+## 13. API connections, profiles, and model configuration — required
+
+- [ ] Provide a dedicated connection configuration area; a working extension must not silently depend on whichever unrelated SillyTavern connection happens to be active.
+- [ ] Support selecting and using a named SillyTavern Connection Profile through verified public APIs where available.
+- [ ] Provide a clearly documented fallback for supported providers when native Connection Profile selection is unavailable; do not pretend a profile is connected when it is not.
+- [ ] Support provider, API endpoint/base URL, model, and any provider-specific generation options required by the selected backend.
+- [ ] Allow multiple named ChapterBuilder connection profiles and switching between them without overwriting other profiles.
+- [ ] Allow separate profile selection for scene-boundary assessment and scene/chapter summarization, with an option to share one profile.
+- [ ] Provide a connection test action that reports success, authentication errors, unsupported models, network failures, and malformed responses clearly.
+- [ ] Validate endpoint URLs and provider/model settings; do not expose secrets in logs, UI status text, exported scene data, or error messages.
+- [ ] Store credentials only through an appropriate SillyTavern-managed secret/credential mechanism when one is verified; otherwise document the security limitation and require explicit user configuration.
+- [ ] Make model, temperature, token/output limits, timeout, retry policy, and structured-output mode configurable where supported.
+- [ ] Provide editable, separately scoped prompts/templates for boundary assessment, scene summaries, and chapter rollups; include safe defaults and reset-to-default controls.
+- [ ] Display the active profile and model beside queue/usage status so users can tell which connection will be used.
+- [ ] Handle missing, deleted, renamed, or invalid profiles without silently switching to an unintended provider or model.
+- [ ] Test profile persistence, profile switching, provider errors, authentication failures, timeout, cancellation, and chat-switch safety with mocked tests and live SillyTavern verification.
+
+## 14. Manual scan, summary lifecycle, and user controls — required
+
+- [ ] Add a visible **Scan now** button in the main extension panel; it must work even when automatic detection is disabled.
+- [ ] Manual scan must inspect the current chat's unprocessed/changed messages, reconcile anchors first, and report what it scanned and what it changed.
+- [ ] Offer explicit scan scopes where useful (current chat, selected range, or selected scene/chapter) without accidentally rescanning or duplicating already processed content.
+- [ ] Show scan progress, cancellation, completion, errors, and whether the scan used local signals or an LLM.
+- [ ] Add a manual **Generate scene summary** action and a manual **Generate chapter summary** action where the lifecycle permits.
+- [ ] Add a **Regenerate summary** action for scene and chapter summaries, including archived chapters; archived regeneration must resolve source messages through stable anchors and must not restore archived originals to AI context.
+- [ ] Add a **Delete summary** action for scene and chapter summaries, with a confirmation step and clear explanation of downstream effects.
+- [ ] Define safe deletion semantics: deleting an active/non-archived summary must not delete source messages or scene/chapter metadata; deleting an archived chapter's only valid context replacement must be blocked until a valid replacement is committed.
+- [ ] After deleting or editing a scene summary, mark only dependent chapter rollups stale and offer/reliably schedule regeneration; do not silently leave a chapter summary presented as current.
+- [ ] After deleting or editing a chapter summary, preserve the archived-context invariant; never send archived original messages as an implicit fallback.
+- [ ] Provide undo/recovery for accidental summary deletion when technically feasible, without retaining duplicate raw transcript text in extension metadata.
+- [ ] Make scene and chapter titles, summaries, metadata, membership, lifecycle state, and summary freshness visible in the browser.
+- [ ] Provide clear manual actions for scene creation, chapter close/archive, scene split/merge/reassignment, chapter split/merge, rename, edit, regenerate, and safe delete.
+- [ ] Clearly distinguish an empty summary, a stale summary, a queued summary, a failed summary, and a valid context replacement.
+- [ ] Make failures actionable: show the affected scene/chapter, reason, retry action, and whether the existing context replacement remains valid.
+- [ ] Ensure all controls are keyboard accessible, touch-friendly, disabled appropriately during conflicting operations, and protected against duplicate clicks.
+
+## 15. Budgeting, usage metering, and cost controls — required
+
+- [ ] Provide a dedicated budget/settings section rather than exposing only a single LLM-assessment-per-hour number.
+- [ ] Track per-chat and global usage for boundary assessments, scene summaries, chapter rollups, retries, and manual operations separately.
+- [ ] Record request count, estimated input/output tokens, actual token usage when returned by the provider, model/profile, latency, and estimated cost when pricing data is configured/available.
+- [ ] Show current usage, configured limits, remaining budget, and a usage history/reset period in the UI.
+- [ ] Support configurable limits for requests, input tokens, output tokens, total tokens, and estimated monetary cost over selectable periods (per operation, per chat, daily, and/or monthly as supported).
+- [ ] Allow separate budgets for boundary detection and summarization so frequent detection cannot consume the entire summary budget.
+- [ ] Provide configurable warning thresholds and a clear action when a limit is reached: pause LLM work, continue local-only detection, or ask for user approval.
+- [ ] Never silently exceed a configured hard limit; manual override must be explicit and visible.
+- [ ] Estimate cost before sending when provider pricing and token estimates are available; label estimates as estimates and distinguish them from provider-reported usage.
+- [ ] Support per-model pricing configuration or a maintained pricing source without hardcoding one provider's prices as universal.
+- [ ] Cache assessments and summaries against stable source anchors and model/prompt/profile versions to avoid paying repeatedly for unchanged inputs.
+- [ ] Avoid duplicate concurrent requests for the same source range; deduplicate queue jobs and invalidate cached results only when their inputs materially change.
+- [ ] Show which operation consumed budget and provide enough detail to diagnose unexpected usage.
+- [ ] Test hard-limit enforcement, period resets, manual overrides, local-only fallback, cache hits, duplicate-job suppression, and accounting after failed/cancelled requests.
+
+## 16. Complete settings and interaction design — required
+
+- [ ] Organize settings into clear groups: Connections, Scene Detection, Chapter Rules, Summaries, Budgets & Usage, Queue & Reliability, Context & Lorebook, Import/Export, and Advanced/Diagnostics.
+- [ ] Include controls for automatic detection on/off, manual-only mode, adaptive/every-message/local-only assessment, confidence threshold, confirmation policy, scan interval/debounce, batch size, and cooldown.
+- [ ] Include controls for what constitutes a scene boundary and what signals may start a new chapter; scene changes must not automatically imply chapter changes.
+- [ ] Include controls for automatic scene summary timing, chapter rollup timing, manual-only summary generation, regeneration behavior, and queue concurrency.
+- [ ] Include controls for chapter-summary World Info/Lorebook scanning, with the actual runtime behavior verified rather than only a stored checkbox value.
+- [ ] Include controls for queue concurrency, retry count/backoff, request timeout, cancellation, and behavior when a connection or budget is unavailable.
+- [ ] Include import/export controls for ChapterBuilder organization data and verified Scenario Importer/Exporter compatibility, without overwriting unrelated chat data.
+- [ ] Provide a diagnostics area showing active chat identity (non-sensitive), extension version, selected profile/model, current queue, last scan, last successful summary, last error, and context-filter verification state.
+- [ ] Provide reset-to-default for individual settings groups and a full settings export/import that excludes credentials and secrets.
+- [ ] Persist settings in the correct SillyTavern extension scope and test reload, migration, invalid values, and missing-profile behavior.
+- [ ] Every visible control must be wired to a real behavior; remove placeholder controls and do not display settings that have no effect.
+- [ ] Use a consistent visual hierarchy, spacing, card treatment, typography, and state indicators across the panel and dialogs.
+- [ ] Remove unintended vertical divider/connector lines between scene and chapter cards; scene nesting must not create a continuous vertical border that visually runs between chapters.
+- [ ] Keep chapter cards visually distinct using spacing, card borders/backgrounds, and clear headings rather than a vertical timeline rule.
+- [ ] Verify the design at desktop, 393px, 360px, and 320px widths, including dark/AMOLED theme and long translated or user-provided labels.
+- [ ] Add browser E2E assertions for the absence of the unwanted vertical divider and for all major settings groups and primary manual actions.
+
+## 17. Product completeness and acceptance gate
+
+- [ ] Do not call the extension complete or usable until API/profile configuration, manual scan, summary create/edit/regenerate/delete, budget controls, and the complete settings surface are implemented and verified.
+- [ ] Do not treat a checklist item, static UI element, mocked provider, or passing unit test as proof that a real provider connection or live SillyTavern workflow works.
+- [ ] Verify the end-to-end workflow in a fresh chat: configure a connection profile, test it, run a manual scan, detect/create scenes, generate summaries, group scenes into chapters, archive a chapter, confirm transcript visibility and AI-context replacement, and inspect usage/budget accounting.
+- [ ] Verify the same workflow with automatic detection enabled, with automatic detection disabled and manual scan used, and with the LLM budget exhausted.
+- [ ] Verify summary deletion and recovery behavior for active and archived chapters, including preservation of the archived context replacement invariant.
+- [ ] Verify mobile usability on an actual Android browser in addition to desktop browser automation.
+- [ ] Update README and screenshots only after the real settings and controls exist; document any provider/API limitations honestly.
+- [ ] Keep this checklist as the source of truth; implementation must satisfy the full checklist rather than narrowing product scope to the features easiest to build.
