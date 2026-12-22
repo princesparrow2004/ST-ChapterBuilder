@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const settingsTemplate = await readFile(new URL('../../settings.html', import.meta.url), 'utf8');
+const extensionStyles = await readFile(new URL('../../style.css', import.meta.url), 'utf8');
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -11,9 +12,13 @@ page.on('pageerror', error => errors.push(error.message));
 
 try {
     await page.goto('http://127.0.0.1:8000', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.setViewportSize({ width: 393, height: 852 });
     await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext), { timeout: 60_000 });
 
-    const result = await page.evaluate(async (settingsHtml) => {
+    const result = await page.evaluate(async ({ settingsHtml, styles }) => {
+        const style = document.createElement('style');
+        style.textContent = styles;
+        document.head.append(style);
         const originalGetContext = window.SillyTavern.getContext;
         let anchorCounter = 0;
         const transcript = [
@@ -114,11 +119,18 @@ try {
             lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
             manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
             editedSummary,
+            mobileActionButtons: [...(document.querySelector('[data-chapter-list] .cb-actions')?.querySelectorAll('button') ?? [])].map(button => ({
+                label: button.textContent,
+                width: Math.round(button.getBoundingClientRect().width),
+                whiteSpace: getComputedStyle(button).whiteSpace,
+                overflowWrap: getComputedStyle(button).overflowWrap,
+            })),
+            mobileActionLayout: getComputedStyle(document.querySelector('[data-chapter-list] .cb-actions')).display,
         };
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
         return output;
-    }, settingsTemplate);
+    }, { settingsHtml: settingsTemplate, styles: extensionStyles });
 
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
@@ -138,6 +150,10 @@ try {
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
     assert.match(result.editedSummary, /A manually edited summary/);
     assert.match(result.editedSummary, /Second line remains editable/);
+    assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
+    assert.ok(result.mobileActionButtons.length >= 2);
+    assert.ok(result.mobileActionButtons.every(button => button.width >= 100), 'mobile action buttons must remain wide enough for readable labels');
+    assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
