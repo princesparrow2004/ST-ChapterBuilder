@@ -105,7 +105,8 @@ try {
                 ? getComputedStyle(summaryDialog.querySelector('button[type="submit"]')).backgroundColor : '',
         } : null;
         if (summaryTextarea) {
-            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
+            summaryTextarea.value = 'A manually edited summary.
+Second line remains editable.';
             summaryDialog.querySelector('button[type="submit"]')?.click();
             await new Promise(resolve => setTimeout(resolve, 20));
         }
@@ -170,6 +171,7 @@ try {
             toolbarButtons,
             connectionProfileControls: [...document.querySelectorAll('[data-setting=\"summaryProfileId\"], [data-setting=\"boundaryProfileId\"]')].length,
             budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"]')].length,
+            promptControls: [...document.querySelectorAll('[data-setting=\"summarySystemPrompt\"], [data-setting=\"boundarySystemPrompt\"]')].length,
             scanButton: Boolean(document.querySelector('[data-action=\"scan-now\"]')),
             summaryDialogStyles,
             sceneDividerStyle,
@@ -223,6 +225,7 @@ try {
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
     assert.equal(result.budgetControls, 2, 'daily request and token budget controls must be mounted');
+    assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
     const toolbarWidths = Object.fromEntries(result.toolbarButtons.map(button => [button.action, button.width]));
