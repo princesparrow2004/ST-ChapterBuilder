@@ -44,8 +44,12 @@ try {
         };
         window.SillyTavern.getContext = () => context;
 
-        const settingsContainer = document.createElement('div');
-        settingsContainer.id = 'extensions_settings2';
+        let settingsContainer = document.getElementById('extensions_settings2');
+        if (!settingsContainer) {
+            settingsContainer = document.createElement('div');
+            settingsContainer.id = 'extensions_settings2';
+            document.body.append(settingsContainer);
+        }
         settingsContainer.style.display = 'block';
         settingsContainer.style.position = 'fixed';
         settingsContainer.style.left = '0';
@@ -53,7 +57,6 @@ try {
         settingsContainer.style.width = '360px';
         settingsContainer.style.maxWidth = '100vw';
         settingsContainer.style.zIndex = '10000';
-        document.body.append(settingsContainer);
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
         await extension.activate();
