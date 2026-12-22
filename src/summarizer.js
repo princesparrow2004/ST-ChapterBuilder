@@ -1,6 +1,6 @@
 import { ARCHIVED, CLOSING, parseSummaryOutput, resolveStoredAnchor } from './core.js';
 
-const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied transcript. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return a JSON object with string fields title and summary.';
+const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied source. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return a JSON object with string fields title and summary.';
 
 export function createSummarizer({
     getContext,
@@ -26,37 +26,41 @@ export function createSummarizer({
         return internalCallDepth > 0;
     }
 
-    async function summarizeAnchors(anchorRefs, label, chatToken) {
+    async function generateSummary(prompt, chatToken, systemPrompt = SYSTEM_PROMPT) {
         return withInternalCallGuard(async () => {
-            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before summary source retrieval.');
-            const context = getContext();
-            const chat = context.chat;
-            const messagesById = new Map();
-            for (const message of chat) {
-                const id = message?.extra?.chapterBuilderAnchor;
-                if (typeof id === 'string') messagesById.set(id, message);
-            }
-
-            // Source text is read from the live SillyTavern transcript by stable
-            // anchors. It is never copied into extension metadata.
-            const source = [];
-            for (const item of anchorRefs) {
-                const ref = resolveStoredAnchor(item);
-                const message = ref ? messagesById.get(ref.id) : null;
-                if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
-                source.push({
-                    role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
-                    text: String(message.mes ?? ''),
-                });
-            }
-            if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
-            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
-            const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
-            const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
-            if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before the internal summary call.');
+            const result = await getContext().generateRaw({ systemPrompt, prompt });
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed while the internal summary call was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             return parseSummaryOutput(text);
         });
+    }
+
+    async function summarizeAnchors(anchorRefs, label, chatToken) {
+        if (!isCurrentChat(chatToken)) throw new Error('Chat changed before summary source retrieval.');
+        const context = getContext();
+        const messagesById = new Map();
+        for (const message of context.chat) {
+            const id = message?.extra?.chapterBuilderAnchor;
+            if (typeof id === 'string') messagesById.set(id, message);
+        }
+
+        // Source text is read from the live SillyTavern transcript by stable
+        // anchors. It is never copied into extension metadata.
+        const source = [];
+        for (const item of anchorRefs) {
+            const ref = resolveStoredAnchor(item);
+            const message = ref ? messagesById.get(ref.id) : null;
+            if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
+            source.push({
+                role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
+                text: String(message.mes ?? ''),
+            });
+        }
+        if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
+        const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
+        const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
+        return generateSummary(prompt, chatToken);
     }
 
     async function summarizeScene(sceneId) {
@@ -85,15 +89,50 @@ export function createSummarizer({
         const chatToken = getChatToken();
         return queue.enqueue(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before chapter summary work began.');
-            const initial = getState();
-            const chapter = initial.chapters.find(x => x.id === chapterId);
+            let state = getState();
+            let chapter = state.chapters.find(x => x.id === chapterId);
             if (!chapter) throw new Error('Chapter not found.');
             if (archivedRegeneration && chapter.status !== ARCHIVED) throw new Error('Only archived chapters can be regenerated.');
             if (!archivedRegeneration && chapter.status !== CLOSING) throw new Error('Chapter must be closing before its first archive.');
             const anchors = [...chapter.messageAnchors];
             if (!anchors.length) throw new Error('The chapter has no source message anchors.');
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-start' : 'chapter-summary-start', id: chapterId });
-            const result = await summarizeAnchors(anchors, `chapter "${chapter.title}"`, chatToken);
+
+            let result;
+            if (archivedRegeneration) {
+                // Regeneration deliberately re-reads the original transcript
+                // by stable anchors; it never reopens the archived chapter.
+                result = await summarizeAnchors(anchors, `chapter "${chapter.title}"`, chatToken);
+            } else {
+                // Initial chapter rollups are composed from scene summaries.
+                const sceneSummaries = [];
+                for (const sceneId of chapter.sceneIds) {
+                    if (!isCurrentChat(chatToken)) throw new Error('Chat changed during chapter rollup.');
+                    state = getState();
+                    chapter = state.chapters.find(x => x.id === chapterId);
+                    const scene = state.scenes.find(x => x.id === sceneId);
+                    if (!scene) continue;
+                    let summary = scene.summary;
+                    if (!summary) {
+                        if (!scene.messageAnchors.length) continue;
+                        const sceneResult = await summarizeAnchors(scene.messageAnchors, `scene "${scene.title}"`, chatToken);
+                        const latest = getState();
+                        const latestScene = latest.scenes.find(x => x.id === sceneId);
+                        if (latestScene) {
+                            latestScene.summary = sceneResult.summary;
+                            if (sceneResult.title) latestScene.title = sceneResult.title;
+                            latestScene.updatedAt = Date.now();
+                            await setState(latest);
+                        }
+                        summary = sceneResult.summary;
+                    }
+                    sceneSummaries.push(`## ${scene.title}\\n${summary}`);
+                }
+                if (!sceneSummaries.length) throw new Error('The chapter has no usable scene summaries.');
+                const prompt = `Create a compact chapter rollup from these scene summaries. Preserve essential continuity, character relationships and current presence, major events and decisions, unresolved threads, and the latest known state. Do not invent details. Keep it concise but sufficient for future roleplay.\\n\\n${sceneSummaries.join('\\n\\n')}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
+                result = await generateSummary(prompt, chatToken);
+            }
+
             if (!isCurrentChat(chatToken)) return null;
             const latest = getState();
             const target = latest.chapters.find(x => x.id === chapterId);
@@ -113,7 +152,6 @@ export function createSummarizer({
     async function assessBoundary(message, previousMessage, chatToken = getChatToken()) {
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before boundary assessment.');
-            const context = getContext();
             const prompt = [
                 'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
                 'Return JSON only: {"scene": boolean, "chapter": boolean, "reason": string, "confidence": number}.',
@@ -123,7 +161,7 @@ export function createSummarizer({
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
             ].join('\\n\\n');
-            const result = await context.generateRaw({
+            const result = await getContext().generateRaw({
                 systemPrompt: 'You are a conservative narrative continuity classifier.',
                 prompt,
             });
