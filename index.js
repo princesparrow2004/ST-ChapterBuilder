@@ -301,6 +301,9 @@ async function handleNewMessage() {
 }
 
 function enqueueMessageWork() {
+    // Internal raw-generation jobs run under a scoped guard. They must not be
+    // mistaken for newly appended roleplay messages if ST emits related events.
+    if (runtime?.summarizer.isInternalCall()) return messageWork;
     messageWork = messageWork.then(() => handleNewMessage()).catch(error => {
         console.error('[ChapterBuilder] Message processing failed.', error);
     });
@@ -495,7 +498,9 @@ function installRuntime() {
 }
 
 globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize, abort, type) {
-    if (!runtime || runtime.summarizer.isInternalCall() || !getSettings().enabled) return;
+    // Do not use the background-call guard here: generateRaw() uses ST's raw
+    // generation pipeline, and a concurrent user generation must still have
+    // archived context filtering applied.
     try {
         const context = getContext();
         const reconciled = reconcileState(getState(), context.chat);
