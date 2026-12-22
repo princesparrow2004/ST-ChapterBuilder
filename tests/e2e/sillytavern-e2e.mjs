@@ -100,6 +100,8 @@ try {
             marginLeft: getComputedStyle(sceneStyleFixture).marginLeft,
         } : null;
 
+        document.querySelector('[data-action="scan-now"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
         const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
         if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
         document.querySelector('[data-action="test-summary-connection"]')?.click();
@@ -123,6 +125,11 @@ try {
             await new Promise(resolve => setTimeout(resolve, 20));
         }
         const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
+        window.confirm = () => true;
+        const deleteSummaryButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Delete chapter summary');
+        deleteSummaryButton?.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const summaryDeleted = context.chatMetadata.stChapterBuilder.chapters[0]?.summary === '';
 
         context.chatMetadata.stChapterBuilder = {
             version: 1,
@@ -238,6 +245,7 @@ try {
     assert.equal(result.initialStatusText, '1 chapter · 1 scene', 'single chapter and scene counts must use singular labels');
     assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
+    assert.equal(result.summaryDeleted, true, 'active chapter summary deletion must clear only the summary after confirmation');
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
     assert.equal(result.budgetControls, 5, 'daily request, token, cost cap, and input/output price controls must be mounted');
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
