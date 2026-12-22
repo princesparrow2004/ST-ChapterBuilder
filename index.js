@@ -1,0 +1,647 @@
+import {
+    ARCHIVED,
+    STATE_KEY,
+    addMessageToActiveScene,
+    archiveChapter,
+    beginChapterClosing,
+    buildContextChat,
+    createChapter,
+    createScene,
+    createEmptyState,
+    detectBoundary,
+    ensureActiveStructure,
+    ensureMessageAnchors,
+    failChapterClosing,
+    normalizeState,
+    reconcileState,
+    closeScene,
+} from './src/core.js';
+import { SerialQueue } from './src/queue.js';
+import { createSummarizer } from './src/summarizer.js';
+import { buildNarrativeHints, extractScenarioContext } from './src/scenario.js';
+
+const EXTENSION_SETTINGS_KEY = 'chapterBuilder';
+const DEFAULT_SETTINGS = Object.freeze({
+    enabled: true,
+    automaticDetection: true,
+    assessmentMode: 'adaptive',
+    maxAssessmentsPerHour: 8,
+    confirmBoundaries: false,
+});
+const EXTENSION_FOLDER = 'third-party/ST-ChapterBuilder';
+
+let runtime = null;
+let messageWork = Promise.resolve();
+let anchorSaveTimer = null;
+let assessmentTimes = [];
+let registeredEventSource = null;
+let registeredHandlers = [];
+let lifecycleGeneration = 0;
+
+function getContext() {
+    if (!globalThis.SillyTavern?.getContext) throw new Error('SillyTavern context is unavailable.');
+    return globalThis.SillyTavern.getContext();
+}
+
+function getSettings() {
+    const context = getContext();
+    context.extensionSettings[EXTENSION_SETTINGS_KEY] ??= structuredClone(DEFAULT_SETTINGS);
+    const settings = context.extensionSettings[EXTENSION_SETTINGS_KEY];
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+        if (!(key in settings)) settings[key] = value;
+    }
+    if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'adaptive';
+    settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
+    return settings;
+}
+
+function getState() {
+    const metadata = getContext().chatMetadata;
+    if (!metadata || typeof metadata !== 'object') return createEmptyState();
+    metadata[STATE_KEY] = normalizeState(metadata[STATE_KEY]);
+    return metadata[STATE_KEY];
+}
+
+async function setState(state) {
+    const context = getContext();
+    if (!context.chatMetadata || typeof context.chatMetadata !== 'object') throw new Error('No active chat metadata is available.');
+    context.chatMetadata[STATE_KEY] = normalizeState(state);
+    await context.saveMetadata();
+}
+
+function scheduleAnchorSave() {
+    if (anchorSaveTimer) clearTimeout(anchorSaveTimer);
+    anchorSaveTimer = setTimeout(async () => {
+        anchorSaveTimer = null;
+        try {
+            await getContext().saveChat();
+        } catch (error) {
+            console.error('[ChapterBuilder] Failed to persist message anchors.', error);
+        }
+    }, 350);
+}
+
+function notify(message, type = 'info') {
+    const fn = globalThis.toastr?.[type];
+    if (typeof fn === 'function') fn.call(globalThis.toastr, message, 'ChapterBuilder');
+    else console[type === 'error' ? 'error' : 'info']('[ChapterBuilder]', message);
+}
+
+function currentChatToken() {
+    const context = getContext();
+    return `${context.getCurrentChatId?.() ?? context.chatId ?? 'unknown'}:${context.chatMetadata?.integrity ?? 'no-integrity'}`;
+}
+
+function isCurrentChat(token) {
+    try { return currentChatToken() === token; } catch { return false; }
+}
+
+function persistAnchorChanges() {
+    const context = getContext();
+    const result = ensureMessageAnchors(context.chat, context.uuidv4 ?? undefined);
+    if (result.changed) scheduleAnchorSave();
+    return result;
+}
+
+function updateChapterAnchorsFromScenes(state) {
+    for (const chapter of state.chapters) {
+        const refs = [];
+        const seen = new Set();
+        for (const sceneId of chapter.sceneIds) {
+            const scene = state.scenes.find(item => item.id === sceneId);
+            for (const ref of scene?.messageAnchors ?? []) {
+                const id = typeof ref === 'string' ? ref : ref?.id;
+                if (!id || seen.has(id)) continue;
+                seen.add(id);
+                refs.push(typeof ref === 'string' ? ref : { ...ref });
+            }
+        }
+        chapter.messageAnchors = refs;
+    }
+}
+
+function appendUnassignedMessages(state, records, chat) {
+    const assigned = new Set(state.scenes.flatMap(scene => scene.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id)));
+    for (const message of chat) {
+        const id = message?.extra?.chapterBuilderAnchor;
+        if (!id || assigned.has(id)) continue;
+        const record = records.get(id);
+        if (record) {
+            addMessageToActiveScene(state, record);
+            assigned.add(id);
+        }
+    }
+}
+
+async function ensureChatInitialized() {
+    const context = getContext();
+    if (!Array.isArray(context.chat) || !context.chatMetadata) return;
+    const { records, changed } = persistAnchorChanges();
+    const reconciled = reconcileState(getState(), context.chat);
+    const state = reconciled.state;
+    if (!state.chapters.length && context.chat.length) {
+        const { chapter, scene } = ensureActiveStructure(state);
+        for (const message of context.chat) {
+            const id = message?.extra?.chapterBuilderAnchor;
+            const record = records.records.get(id);
+            if (record) addMessageToActiveScene(state, record);
+        }
+        chapter.title = 'Chapter 1';
+        scene.title = 'Scene 1';
+    } else {
+        appendUnassignedMessages(state, records.records, context.chat);
+    }
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    if (changed) scheduleAnchorSave();
+    renderPanel();
+}
+
+function getScenarioHints() {
+    const context = getContext();
+    const characters = Array.isArray(context.characters) ? context.characters : [];
+    const cards = [];
+    const characterIndex = Number(context.characterId);
+    if (Number.isInteger(characterIndex) && characterIndex >= 0 && characters[characterIndex]) {
+        cards.push(characters[characterIndex]);
+    }
+    if (context.character && !cards.includes(context.character)) cards.push(context.character);
+    if (context.worldInfo && typeof context.worldInfo === 'object') cards.push(context.worldInfo);
+
+    const group = Array.isArray(context.groups)
+        ? context.groups.find(item => String(item.id) === String(context.groupId))
+        : null;
+    for (const member of group?.members ?? []) {
+        const card = characters.find(item => item?.avatar === member || item?.name === member);
+        if (card && !cards.includes(card)) cards.push(card);
+    }
+
+    const hints = [];
+    for (const card of cards) {
+        try {
+            hints.push(buildNarrativeHints(extractScenarioContext(card), 1800));
+        } catch (error) {
+            console.debug('[ChapterBuilder] Character scenario metadata could not be normalized.', error);
+        }
+    }
+    const worldNames = context.getWorldInfoNames?.() ?? [];
+    if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
+    return hints.filter(Boolean).join('\n').slice(0, 2400);
+}
+
+function shouldRunAssessment(localResult, settings) {
+    if (settings.assessmentMode === 'every-message') return true;
+    if (settings.assessmentMode === 'adaptive') return Boolean(localResult.needsAssessment);
+    return false;
+}
+
+function assessmentBudgetAvailable(settings) {
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    assessmentTimes = assessmentTimes.filter(time => time > cutoff);
+    if (assessmentTimes.length >= settings.maxAssessmentsPerHour) return false;
+    assessmentTimes.push(Date.now());
+    return true;
+}
+
+async function assessBoundary(message, previousMessage) {
+    if (!runtime?.summarizer) return null;
+    return runtime.summarizer.assessBoundary(message, previousMessage);
+}
+
+async function closeCurrentScene({ summarize = true } = {}) {
+    const state = getState();
+    const scene = closeScene(state);
+    if (!scene) return;
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    if (summarize && scene.messageAnchors.length) {
+        runtime.summarizer.summarizeScene(scene.id).catch(error => {
+            console.warn('[ChapterBuilder] Scene summary failed; original messages remain available.', error);
+            notify('A scene summary could not be generated. You can retry it later.', 'warning');
+        });
+    }
+}
+
+async function closeCurrentChapter() {
+    const state = getState();
+    const chapter = beginChapterClosing(state);
+    if (!chapter) return null;
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    runtime.summarizer.summarizeChapter(chapter.id).catch(error => {
+        console.warn('[ChapterBuilder] Chapter remains in closing state; originals remain in context.', error);
+        notify(`Chapter summary failed. The chapter remains in context; use Retry archive: ${error.message}`, 'warning');
+        renderPanel();
+    });
+    return chapter.id;
+}
+
+async function createNextChapter(title = '') {
+    await closeCurrentChapter();
+    const state = getState();
+    const chapter = createChapter(state, title);
+    createScene(state, chapter);
+    await setState(state);
+    renderPanel();
+    return chapter;
+}
+
+async function createNextScene(title = '') {
+    await closeCurrentScene();
+    const state = getState();
+    const { chapter } = ensureActiveStructure(state);
+    createScene(state, chapter, title);
+    await setState(state);
+    renderPanel();
+}
+
+async function handleNewMessage() {
+    const context = getContext();
+    if (!Array.isArray(context.chat) || !context.chat.length || !context.chatMetadata) return;
+    const token = currentChatToken();
+    const anchorResult = persistAnchorChanges();
+    const reconciled = reconcileState(getState(), context.chat);
+    const state = reconciled.state;
+    const currentMessage = context.chat[context.chat.length - 1];
+    const previousMessage = context.chat.length > 1 ? context.chat[context.chat.length - 2] : null;
+    const currentAnchor = currentMessage?.extra?.chapterBuilderAnchor;
+    const alreadyAssigned = state.scenes.some(scene => scene.messageAnchors.some(ref => (typeof ref === 'string' ? ref : ref.id) === currentAnchor));
+
+    // Existing-message edits and swipes update their fingerprint but never
+    // create a second scene membership or trigger a new boundary.
+    if (alreadyAssigned) {
+        updateChapterAnchorsFromScenes(state);
+        await setState(state);
+        renderPanel();
+        return;
+    }
+
+    let boundary = detectBoundary(currentMessage, previousMessage);
+    const settings = getSettings();
+    if (settings.automaticDetection && previousMessage && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
+        try {
+            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token, getScenarioHints());
+            if (llmBoundary) boundary = {
+                scene: Boolean(llmBoundary.scene),
+                chapter: Boolean(llmBoundary.chapter),
+                reason: llmBoundary.reason || 'LLM boundary assessment',
+                confidence: Number(llmBoundary.confidence) || 0,
+            };
+        } catch (error) {
+            console.debug('[ChapterBuilder] Optional boundary assessment failed; using local signals.', error);
+        }
+    }
+    if (!isCurrentChat(token)) return;
+    if (settings.automaticDetection && settings.confirmBoundaries && boundary.scene && typeof globalThis.confirm === 'function') {
+        const kind = boundary.chapter ? 'chapter' : 'scene';
+        if (!globalThis.confirm(`ChapterBuilder detected a new ${kind}. Start it here?`)) {
+            boundary = { scene: false, chapter: false, reason: 'user declined boundary', confidence: 0 };
+        }
+    }
+
+    const activeScene = state.scenes.find(x => x.id === state.activeSceneId && x.status === 'active');
+    if (settings.automaticDetection && boundary.chapter && activeScene?.messageAnchors.length) {
+        const closingChapter = beginChapterClosing(state);
+        if (closingChapter) {
+            const nextChapter = createChapter(state);
+            createScene(state, nextChapter);
+            addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+            updateChapterAnchorsFromScenes(state);
+            await setState(state);
+            runtime.summarizer.summarizeChapter(closingChapter.id).catch(error => {
+                console.warn('[ChapterBuilder] Automatic chapter archive failed; originals remain in context.', error);
+                notify('A chapter is still closing. Its original messages remain in AI context until the summary succeeds.', 'warning');
+                renderPanel();
+            });
+            renderPanel();
+            return;
+        }
+    }
+
+    if (settings.automaticDetection && boundary.scene && activeScene?.messageAnchors.length) {
+        const closedScene = closeScene(state);
+        const { chapter } = ensureActiveStructure(state);
+        createScene(state, chapter);
+        addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+        updateChapterAnchorsFromScenes(state);
+        await setState(state);
+        if (closedScene?.messageAnchors.length) {
+            runtime.summarizer.summarizeScene(closedScene.id).catch(error => {
+                console.warn('[ChapterBuilder] Scene summary failed; source transcript remains intact.', error);
+            });
+        }
+        renderPanel();
+        return;
+    }
+
+    addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    renderPanel();
+}
+
+function enqueueMessageWork() {
+    const eventChatToken = currentChatToken();
+    messageWork = messageWork.then(() => isCurrentChat(eventChatToken) ? handleNewMessage() : undefined).catch(error => {
+        console.error('[ChapterBuilder] Message processing failed.', error);
+    });
+    return messageWork;
+}
+
+async function reconcileCurrentChat() {
+    const context = getContext();
+    if (!context.chatMetadata || !Array.isArray(context.chat)) return;
+    const anchorResult = persistAnchorChanges();
+    const reconciled = reconcileState(getState(), context.chat);
+    const state = reconciled.state;
+    if (!state.chapters.length && context.chat.length) {
+        const { chapter, scene } = ensureActiveStructure(state);
+        for (const message of context.chat) {
+            const id = message?.extra?.chapterBuilderAnchor;
+            const record = anchorResult.records.get(id);
+            if (record) addMessageToActiveScene(state, record);
+        }
+        chapter.title = 'Chapter 1';
+        scene.title = 'Scene 1';
+    } else {
+        appendUnassignedMessages(state, anchorResult.records, context.chat);
+    }
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    if (anchorResult.changed) scheduleAnchorSave();
+
+    const changedChapters = new Set(reconciled.changedChapterIds ?? []);
+    if (changedChapters.size) {
+        for (const chapter of state.chapters.filter(x => x.status === ARCHIVED && changedChapters.has(x.id))) {
+            runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
+                console.warn('[ChapterBuilder] Archived chapter refresh failed; previous summary retained.', error);
+            });
+        }
+    }
+    renderPanel();
+}
+
+async function regenerateArchivedChapter(chapterId) {
+    try {
+        await runtime.summarizer.summarizeChapter(chapterId, { archivedRegeneration: true });
+        notify('Archived chapter summary regenerated.', 'success');
+        renderPanel();
+    } catch (error) {
+        console.error('[ChapterBuilder] Archived summary regeneration failed.', error);
+        notify(`Summary regeneration failed: ${error.message}`, 'error');
+    }
+}
+
+function renderPanel() {
+    const root = document.getElementById('chapterbuilder-panel');
+    if (!root) return;
+    const state = getState();
+    const list = root.querySelector('[data-chapter-list]');
+    const status = root.querySelector('[data-status]');
+    if (!list || !status) return;
+    status.textContent = `${state.chapters.length} chapters · ${state.scenes.length} scenes`;
+    list.replaceChildren();
+    for (const chapter of state.chapters) {
+        const item = document.createElement('section');
+        item.className = 'cb-chapter';
+        const heading = document.createElement('div');
+        heading.className = 'cb-chapter-heading';
+        const title = document.createElement('strong');
+        title.textContent = chapter.title;
+        const badge = document.createElement('span');
+        badge.className = `cb-state cb-state-${chapter.status}`;
+        badge.textContent = chapter.status;
+        heading.append(title, badge);
+        const summary = document.createElement('p');
+        summary.textContent = chapter.summary || 'No chapter summary yet.';
+        item.append(heading, summary);
+        for (const sceneId of chapter.sceneIds) {
+            const scene = state.scenes.find(entry => entry.id === sceneId);
+            if (!scene) continue;
+            const sceneItem = document.createElement('div');
+            sceneItem.className = 'cb-scene';
+            const sceneTitle = document.createElement('strong');
+            sceneTitle.textContent = scene.title;
+            const sceneText = document.createElement('p');
+            sceneText.textContent = scene.summary || 'Scene summary pending.';
+            const sceneDetails = document.createElement('small');
+            const detailParts = [
+                scene.location ? `Location: ${scene.location}` : '',
+                scene.storyTime ? `Time: ${scene.storyTime}` : '',
+                scene.charactersPresent?.length ? `Present: ${scene.charactersPresent.join(', ')}` : '',
+                scene.charactersMentioned?.length ? `Mentioned: ${scene.charactersMentioned.join(', ')}` : '',
+                scene.presenceChanges?.length ? `Presence: ${scene.presenceChanges.join('; ')}` : '',
+                scene.unresolvedThreads?.length ? `Open threads: ${scene.unresolvedThreads.join('; ')}` : '',
+            ].filter(Boolean);
+            sceneDetails.textContent = detailParts.join(' · ');
+            sceneItem.append(sceneTitle, sceneText);
+            if (detailParts.length) sceneItem.append(sceneDetails);
+            item.append(sceneItem);
+        }
+        if (chapter.status === 'closing') {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'menu_button';
+            retry.textContent = 'Retry archive';
+            retry.addEventListener('click', () => {
+                runtime.summarizer.summarizeChapter(chapter.id).then(() => renderPanel()).catch(error => notify(error.message, 'error'));
+            });
+            item.append(retry);
+        }
+        if (chapter.status === ARCHIVED) {
+            const regenerate = document.createElement('button');
+            regenerate.type = 'button';
+            regenerate.className = 'menu_button';
+            regenerate.textContent = 'Regenerate summary';
+            regenerate.addEventListener('click', () => regenerateArchivedChapter(chapter.id));
+            item.append(regenerate);
+        }
+        list.append(item);
+    }
+}
+
+async function mountPanel() {
+    const context = getContext();
+    const container = document.getElementById('extensions_settings2');
+    if (!container || document.getElementById('chapterbuilder-panel')) return;
+    try {
+        const html = await context.renderExtensionTemplateAsync(EXTENSION_FOLDER, 'settings');
+        container.insertAdjacentHTML('beforeend', html);
+        const root = document.getElementById('chapterbuilder-panel');
+        root?.querySelector('[data-action="new-scene"]')?.addEventListener('click', () => {
+            createNextScene().catch(error => notify(error.message, 'error'));
+        });
+        root?.querySelector('[data-action="new-chapter"]')?.addEventListener('click', () => {
+            createNextChapter().catch(() => {});
+        });
+        root?.querySelector('[data-action="close-chapter"]')?.addEventListener('click', () => {
+            closeCurrentChapter().then(() => renderPanel()).catch(() => {});
+        });
+        const automatic = root?.querySelector('[data-setting="automaticDetection"]');
+        if (automatic) {
+            automatic.checked = getSettings().automaticDetection;
+            automatic.addEventListener('change', () => {
+                getSettings().automaticDetection = automatic.checked;
+                context.saveSettingsDebounced();
+            });
+        }
+        const confirmBoundaries = root?.querySelector('[data-setting="confirmBoundaries"]');
+        if (confirmBoundaries) {
+            confirmBoundaries.checked = getSettings().confirmBoundaries;
+            confirmBoundaries.addEventListener('change', () => {
+                getSettings().confirmBoundaries = confirmBoundaries.checked;
+                context.saveSettingsDebounced();
+            });
+        }
+        const budget = root?.querySelector('[data-setting="maxAssessmentsPerHour"]');
+        if (budget) {
+            budget.value = String(getSettings().maxAssessmentsPerHour);
+            budget.addEventListener('change', () => {
+                getSettings().maxAssessmentsPerHour = Math.max(0, Math.min(60, Number.parseInt(budget.value, 10) || 0));
+                budget.value = String(getSettings().maxAssessmentsPerHour);
+                context.saveSettingsDebounced();
+            });
+        }
+        const mode = root?.querySelector('[data-setting="assessmentMode"]');
+        if (mode) {
+            mode.value = getSettings().assessmentMode;
+            mode.addEventListener('change', () => {
+                getSettings().assessmentMode = mode.value;
+                context.saveSettingsDebounced();
+            });
+        }
+        renderPanel();
+    } catch (error) {
+        console.error('[ChapterBuilder] Failed to mount settings panel.', error);
+    }
+}
+
+async function onChatChanged() {
+    await reconcileCurrentChat();
+}
+
+function unregisterEvents() {
+    if (registeredEventSource?.off) {
+        for (const [eventName, handler] of registeredHandlers) registeredEventSource.off(eventName, handler);
+    }
+    registeredHandlers = [];
+    registeredEventSource = null;
+}
+
+function registerEvents() {
+    const context = getContext();
+    const events = context.eventTypes ?? context.event_types;
+    if (!context.eventSource || !events || registeredEventSource === context.eventSource) return;
+    unregisterEvents();
+    registeredEventSource = context.eventSource;
+    const listen = (name, handler) => {
+        if (!events[name]) return;
+        context.eventSource.on(events[name], handler);
+        registeredHandlers.push([events[name], handler]);
+    };
+    listen('APP_READY', async () => {
+        await mountPanel();
+        await reconcileCurrentChat();
+    });
+    listen('CHAT_CHANGED', onChatChanged);
+    listen('CHAT_CREATED', onChatChanged);
+    listen('MESSAGE_SENT', enqueueMessageWork);
+    listen('MESSAGE_RECEIVED', enqueueMessageWork);
+    listen('MESSAGE_EDITED', onChatChanged);
+    listen('MESSAGE_DELETED', onChatChanged);
+    listen('MESSAGE_SWIPED', onChatChanged);
+}
+
+function installRuntime() {
+    if (runtime) return runtime;
+    const generation = ++lifecycleGeneration;
+    const queue = new SerialQueue();
+    runtime = {
+        queue,
+        summarizer: createSummarizer({
+            getContext,
+            getState,
+            setState,
+            queue,
+            getChatToken: currentChatToken,
+            isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
+            onStatus: status => {
+                const root = document.getElementById('chapterbuilder-panel');
+                const label = root?.querySelector('[data-queue-status]');
+                if (label) label.textContent = status.type.replaceAll('-', ' ');
+            },
+        }),
+    };
+    return runtime;
+}
+
+globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize, abort, type) {
+    // Do not use the background-call guard here: generateRaw() uses ST's raw
+    // generation pipeline, and a concurrent user generation must still have
+    // archived context filtering applied.
+    try {
+        const context = getContext();
+        const reconciled = reconcileState(getState(), context.chat);
+        const state = reconciled.state;
+        if (reconciled.changed) {
+            await setState(state);
+            scheduleAnchorSave();
+        }
+        const archived = state.chapters.filter(chapter => chapter.status === ARCHIVED);
+        if (!archived.length) return;
+
+        const lastTranscriptMessage = context.chat?.at(-1);
+        const lastAnchor = lastTranscriptMessage?.extra?.chapterBuilderAnchor;
+        const lastArchivedChapter = archived.find(chapter =>
+            chapter.messageAnchors.some(ref => (typeof ref === 'string' ? ref : ref.id) === lastAnchor)
+        );
+        if (lastArchivedChapter && ['continue', 'regenerate', 'swipe'].includes(type)) {
+            notify('That message belongs to an archived chapter. Start a new chapter before continuing, regenerating, or swiping it.', 'warning');
+            abort(true);
+            return;
+        }
+
+        const replacement = buildContextChat(chat, state, context.name2 || 'Assistant');
+        chat.splice(0, chat.length, ...replacement);
+    } catch (error) {
+        console.error('[ChapterBuilder] Context replacement could not be verified; blocking generation to prevent archived-message leakage.', error);
+        notify('Chapter context could not be verified. Generation was stopped to protect archived messages.', 'error');
+        abort(true);
+    }
+};
+
+export async function activate() {
+    installRuntime();
+    registerEvents();
+    const context = getContext();
+    const settings = getSettings();
+    settings.enabled = true;
+    context.saveSettingsDebounced();
+    await mountPanel();
+    await reconcileCurrentChat();
+}
+
+export function onDisable() {
+    lifecycleGeneration++;
+    unregisterEvents();
+    if (anchorSaveTimer) clearTimeout(anchorSaveTimer);
+    anchorSaveTimer = null;
+    runtime?.queue.close();
+    runtime = null;
+}
+
+export function onEnable() {
+    installRuntime();
+    registerEvents();
+    reconcileCurrentChat().catch(error => console.error('[ChapterBuilder] Re-enable reconciliation failed.', error));
+}
+
+export async function onClean() {
+    const context = getContext();
+    if (context.chatMetadata) delete context.chatMetadata[STATE_KEY];
+    for (const message of context.chat ?? []) {
+        if (message?.extra && typeof message.extra === 'object') delete message.extra.chapterBuilderAnchor;
+    }
+    await context.saveChat();
+    await context.saveMetadata();
+}

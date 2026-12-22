@@ -1,0 +1,71 @@
+name: SillyTavern Browser E2E
+
+on:
+  push:
+    branches: ["codex/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: st-chapterbuilder-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sillytavern-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out ChapterBuilder
+        uses: actions/checkout@v4
+        with:
+          path: chapterbuilder
+
+      - name: Check out SillyTavern release
+        uses: actions/checkout@v4
+        with:
+          repository: SillyTavern/SillyTavern
+          ref: release
+          path: sillytavern
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install SillyTavern
+        working-directory: sillytavern
+        run: npm ci --no-audit --no-fund
+
+      - name: Install ChapterBuilder as a third-party extension
+        run: |
+          mkdir -p sillytavern/public/scripts/extensions/third-party/ST-ChapterBuilder
+          cp -R chapterbuilder/index.js chapterbuilder/manifest.json chapterbuilder/settings.html chapterbuilder/style.css chapterbuilder/src sillytavern/public/scripts/extensions/third-party/ST-ChapterBuilder/
+
+      - name: Install browser test dependencies
+        working-directory: chapterbuilder
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Start SillyTavern
+        working-directory: sillytavern
+        run: |
+          node server.js --listen --port 8000 --disableCsrf > /tmp/sillytavern.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl --silent --fail http://127.0.0.1:8000/ > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/sillytavern.log
+          exit 1
+
+      - name: Run browser-level extension E2E
+        working-directory: chapterbuilder
+        run: node tests/e2e/sillytavern-e2e.mjs
+
+      - name: Upload SillyTavern server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sillytavern-e2e-server-log
+          path: /tmp/sillytavern.log

@@ -1,0 +1,46 @@
+# ST-ChapterBuilder
+
+An independent SillyTavern extension that organizes a chat transcript into scenes and chapters. The transcript remains visible to the user. Once a chapter is archived, its original messages are excluded from AI-bound context and replaced by one compact chapter summary.
+
+## Current implementation
+
+- Chat-scoped scene/chapter state stored in SillyTavern chat metadata.
+- Stable per-message anchors stored in each message's `extra` object; metadata stores anchor references and fingerprints, never duplicated raw transcript text.
+- Message 0 is anchored like every other message.
+- Local scene/chapter boundary signals with optional budget-limited LLM assessment.
+- Background scene/chapter summary queue using SillyTavern's configured connection through `generateRaw()`.
+- Three chapter states only: `active`, `closing`, and `archived`.
+- Archived-summary regeneration reads transcript messages by stable anchors and keeps the chapter archived.
+- The prior valid summary remains in context until a regenerated summary validates and commits.
+- Prompt interceptor replaces archived originals in the ephemeral prompt chat array; original transcript messages are not deleted or hidden.
+- A scoped internal-call guard prevents ChapterBuilder's own analysis requests from being intercepted recursively.
+- Manual controls for starting scenes/chapters, archiving, and regenerating archived summaries.
+
+## Install
+
+Use SillyTavern's **Download Extensions & Assets** menu and install:
+
+`https://github.com/princesparrow2004/ST-ChapterBuilder`
+
+Then reload SillyTavern and enable ST-ChapterBuilder in Extensions.
+
+## Development
+
+Requires Node.js 20+ for the automated test suite.
+
+```sh
+npm test
+npm run check
+```
+
+## Verification status
+
+Automated tests cover state transitions, anchor stability and fingerprint recovery, branch/deletion reconciliation, boundary detection, summary validation, queue behavior, Scenario Importer/Exporter data-shape adapters, and the prompt-interceptor contract. The ICA adapter validates manifest metadata and safe package-relative paths; it does not unpack or rewrite ZIP assets. SillyTavern's native card/package import remains responsible for preserving binary assets. A browser E2E workflow checks the extension in a real SillyTavern release server and exercises the actual interceptor with synthetic chat data. It does not call a live model provider or prove backend payload behavior end to end. SillyTavern's current generation path skips `generate_interceptor` for dry runs, so prompt-preview/token-counter paths remain unfiltered and are explicitly not claimed as verified.
+
+## Design guarantees
+
+- Original transcript text remains in SillyTavern's chat file and visible UI.
+- Extension metadata stores IDs, fingerprints, summaries, and organization data—not copies of full raw messages.
+- Archived chapter summaries stay in AI context continuously.
+- Regenerating an archived summary resolves its source anchors against the current SillyTavern transcript and does not reopen the chapter.
+- If context replacement cannot be safely applied, generation is aborted rather than silently leaking archived originals.
