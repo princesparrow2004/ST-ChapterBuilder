@@ -336,10 +336,9 @@ async function reconcileCurrentChat() {
     const changedChapters = new Set(reconciled.changedChapterIds ?? []);
     if (changedChapters.size) {
         for (const chapter of state.chapters.filter(x => x.status === ARCHIVED && changedChapters.has(x.id))) {
-                runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
-                    console.warn('[ChapterBuilder] Archived chapter refresh failed; previous summary retained.', error);
-                });
-            }
+            runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
+                console.warn('[ChapterBuilder] Archived chapter refresh failed; previous summary retained.', error);
+            });
         }
     }
     renderPanel();
