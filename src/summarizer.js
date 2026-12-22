@@ -59,8 +59,8 @@ export function createSummarizer({
                 });
             }
             if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
-            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
-            const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
+            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\n\n');
+            const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only: {"title":"...","summary":"..."}`;
             const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
@@ -131,10 +131,10 @@ export function createSummarizer({
                         }
                         summary = sceneResult.summary;
                     }
-                    sceneSummaries.push(`## ${scene.title}\\n${summary}`);
+                    sceneSummaries.push(`## ${scene.title}\n${summary}`);
                 }
                 if (!sceneSummaries.length) throw new Error('The chapter has no usable scene summaries.');
-                const prompt = `Create a compact chapter rollup from these scene summaries. Preserve essential continuity, character relationships and current presence, major events and decisions, unresolved threads, and the latest known state. Do not invent details. Keep it concise but sufficient for future roleplay.\\n\\n${sceneSummaries.join('\\n\\n')}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
+                const prompt = `Create a compact chapter rollup from these scene summaries. Preserve essential continuity, character relationships and current presence, major events and decisions, unresolved threads, and the latest known state. Do not invent details. Keep it concise but sufficient for future roleplay.\n\n${sceneSummaries.join('\n\n')}\n\nReturn JSON only: {"title":"...","summary":"..."}`;
                 result = await generateSummary(prompt, chatToken);
             }
 
@@ -165,7 +165,7 @@ export function createSummarizer({
                 String(previousMessage?.mes ?? '').slice(-2500),
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
-            ].join('\\n\\n');
+            ].join('\n\n');
             const result = await getContext().generateRaw({
                 systemPrompt: 'You are a conservative narrative continuity classifier.',
                 prompt,
@@ -173,10 +173,10 @@ export function createSummarizer({
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed during boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             const clean = String(raw)
-                .replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '')
-                .replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '')
+                .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '')
+                .replace(/<reasoning\b[^>]*>[\s\S]*?<\/reasoning>/gi, '')
                 .trim();
-            const match = clean.match(/\\{[\\s\\S]*\\}/);
+            const match = clean.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Boundary assessment returned no JSON object.');
             const parsed = JSON.parse(match[0]);
             if (typeof parsed.scene !== 'boolean' || typeof parsed.chapter !== 'boolean') {
