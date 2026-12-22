@@ -45,6 +45,13 @@
                 <p class="cb-footnote">Profiles are read from SillyTavern Connection Manager. Credentials remain managed by SillyTavern. Select the current connection to use its active API.</p>
             </section>
             <section class="cb-config-section">
+                <h4>Prompt templates</h4>
+                <label class="cb-setting"><span>Summary system prompt (blank uses built-in default)</span></label>
+                <textarea rows="5" data-setting="summarySystemPrompt" placeholder="Built-in continuity editor prompt"></textarea>
+                <label class="cb-setting"><span>Boundary assessment system prompt (blank uses built-in default)</span></label>
+                <textarea rows="4" data-setting="boundarySystemPrompt" placeholder="Built-in conservative boundary classifier prompt"></textarea>
+            </section>
+            <section class="cb-config-section">
                 <h4>Daily usage limits</h4>
                 <label class="cb-setting"><span>Maximum LLM requests per day (0 = unlimited)</span><input type="number" min="0" max="10000" step="1" data-setting="dailyRequestLimit" /></label>
                 <label class="cb-setting"><span>Estimated tokens per day (0 = unlimited)</span><input type="number" min="0" max="5000000" step="1000" data-setting="dailyTokenLimit" /></label>
