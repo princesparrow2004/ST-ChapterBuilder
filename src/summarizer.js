@@ -1,4 +1,4 @@
-import { ARCHIVED, CLOSING, parseSummaryOutput, resolveStoredAnchor } from './core.js';
+import { ARCHIVED, CLOSING, fingerprintMessage, parseSummaryOutput, resolveStoredAnchor } from './core.js';
 
 const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied source. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return JSON with string fields title, summary, location, and storyTime; and string-array fields charactersPresent, charactersMentioned, presenceChanges, events, and unresolvedThreads. Distinguish characters actually present from characters merely mentioned; note entrances/exits in presenceChanges. Use empty strings/arrays when unknown.';
 
@@ -49,10 +49,12 @@ export function createSummarizer({
             // Source text is read from the live SillyTavern transcript by stable
             // anchors. It is never copied into extension metadata.
             const source = [];
+            const snapshots = [];
             for (const item of anchorRefs) {
                 const ref = resolveStoredAnchor(item);
                 const message = ref ? messagesById.get(ref.id) : null;
                 if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
+                snapshots.push({ id: ref.id, fingerprint: fingerprintMessage(message) });
                 source.push({
                     role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
                     text: String(message.mes ?? ''),
@@ -63,6 +65,13 @@ export function createSummarizer({
             const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`;
             const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
+            const latestMessages = new Map(getContext().chat.map(message => [message?.extra?.chapterBuilderAnchor, message]));
+            for (const snapshot of snapshots) {
+                const latestMessage = latestMessages.get(snapshot.id);
+                if (!latestMessage || fingerprintMessage(latestMessage) !== snapshot.fingerprint) {
+                    throw new Error('A source message changed during summary generation; the previous summary was retained.');
+                }
+            }
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             return parseSummaryOutput(text);
         });
@@ -76,11 +85,15 @@ export function createSummarizer({
             const scene = state.scenes.find(x => x.id === sceneId);
             if (!scene || !scene.messageAnchors.length) return null;
             onStatus({ type: 'scene-summary-start', id: sceneId });
-            const result = await summarizeAnchors(scene.messageAnchors, `scene "${scene.title}"`, chatToken);
+            const sceneAnchors = [...scene.messageAnchors];
+            const result = await summarizeAnchors(sceneAnchors, `scene "${scene.title}"`, chatToken);
             if (!isCurrentChat(chatToken)) return null;
             const latest = getState();
             const target = latest.scenes.find(x => x.id === sceneId);
             if (!target) return null;
+            const currentSceneAnchors = target.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id);
+            const expectedSceneAnchors = sceneAnchors.map(ref => resolveStoredAnchor(ref)?.id);
+            if (JSON.stringify(currentSceneAnchors) !== JSON.stringify(expectedSceneAnchors)) throw new Error('Scene membership changed during summary generation; the result was discarded.');
             target.summary = result.summary;
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
@@ -156,6 +169,9 @@ export function createSummarizer({
             if (!target) return null;
             if (archivedRegeneration && target.status !== ARCHIVED) throw new Error('Chapter state changed during regeneration.');
             if (!archivedRegeneration && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
+            const currentChapterAnchors = target.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id);
+            const expectedChapterAnchors = anchors.map(ref => resolveStoredAnchor(ref)?.id);
+            if (JSON.stringify(currentChapterAnchors) !== JSON.stringify(expectedChapterAnchors)) throw new Error('Chapter source membership changed during summary generation; the previous summary was retained.');
             target.summary = result.summary;
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
