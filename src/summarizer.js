@@ -12,7 +12,7 @@ export function createSummarizer({
     onStatus = () => {},
     onBeforeRequest = () => null,
     onAfterRequest = () => {},
-    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),
+    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),\n    getSystemPrompt = (kind, fallback) => fallback,
 }) {
     let internalCallDepth = 0;
 
@@ -31,7 +31,7 @@ export function createSummarizer({
 
 
     async function runGeneration(kind, prompt, systemPrompt) {
-        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
+        systemPrompt = getSystemPrompt(kind, systemPrompt);\n        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
         try {
             const result = await generate(kind, prompt, systemPrompt);
             onAfterRequest(ticket, result);
