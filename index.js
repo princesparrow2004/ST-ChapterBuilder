@@ -286,8 +286,7 @@ function getScenarioHints() {
     }
     const worldNames = context.getWorldInfoNames?.() ?? [];
     if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
-    return hints.filter(Boolean).join('
-').slice(0, 2400);
+    return hints.filter(Boolean).join('\\n').slice(0, 2400);
 }
 
 function shouldRunAssessment(localResult, settings) {
