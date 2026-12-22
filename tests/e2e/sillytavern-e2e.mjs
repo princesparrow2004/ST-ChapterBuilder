@@ -105,7 +105,10 @@ try {
         const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
         if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
         document.querySelector('[data-action="test-summary-connection"]')?.click();
-        await new Promise(resolve => setTimeout(resolve, 25));
+        const boundaryProfileSelect = document.querySelector('[data-setting="boundaryProfileId"]');
+        if (boundaryProfileSelect) { boundaryProfileSelect.value = 'profile-summary'; boundaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
+        document.querySelector('[data-action="test-boundary-connection"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 35));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
@@ -249,9 +252,9 @@ try {
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
     assert.equal(result.budgetControls, 5, 'daily request, token, cost cap, and input/output price controls must be mounted');
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
-    assert.equal(result.profileCalls.length, 1, 'the summary connection test must use the selected native Connection Manager profile');
+    assert.equal(result.profileCalls.length, 2, 'summary and boundary connection tests must use their selected native Connection Manager profiles');
     assert.equal(result.profileCalls[0].id, 'profile-summary');
-    assert.equal(result.usageRequests, 1, 'connection test requests must be counted against the daily budget');
+    assert.equal(result.usageRequests, 2, 'both connection test requests must be counted against the daily budget');
     assert.ok(result.usageTokens > 0, 'estimated token usage must be recorded');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
