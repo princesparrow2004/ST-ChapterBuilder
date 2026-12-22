@@ -228,3 +228,12 @@ dialog.cb-summary-dialog button:focus-visible {
     content: none !important;
     display: none !important;
 }
+
+#chapterbuilder-panel .cb-config-section {
+    margin: 0.75rem 0;
+    padding: 0.65rem;
+    border: 1px solid var(--cb-border, #24364d);
+    border-radius: 0.45rem;
+    background: #05080d;
+}
+#chapterbuilder-panel .cb-config-section h4 { margin: 0 0 0.5rem; }
