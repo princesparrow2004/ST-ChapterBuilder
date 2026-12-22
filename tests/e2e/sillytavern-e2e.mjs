@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+
+const settingsTemplate = await readFile(new URL('../../settings.html', import.meta.url), 'utf8');
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -10,7 +13,7 @@ try {
     await page.goto('http://127.0.0.1:8000', { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext), { timeout: 60_000 });
 
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async (settingsHtml) => {
         const originalGetContext = window.SillyTavern.getContext;
         let anchorCounter = 0;
         const transcript = [
@@ -29,13 +32,16 @@ try {
             saveChat: async () => {},
             saveMetadata: async () => {},
             saveSettingsDebounced: () => {},
-            renderExtensionTemplateAsync: async () => '',
+            renderExtensionTemplateAsync: async () => settingsHtml,
             generateRaw: async () => JSON.stringify({ title: 'unused', summary: 'unused' }),
             characters: [],
             groups: [],
         };
         window.SillyTavern.getContext = () => context;
 
+        const settingsContainer = document.createElement('div');
+        settingsContainer.id = 'extensions_settings2';
+        document.body.append(settingsContainer);
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
         await extension.activate();
@@ -93,11 +99,13 @@ try {
             transcriptMessages: context.chat.map(message => message.mes),
             summaryMarker: promptChat[0]?.extra?.chapterBuilderInjectedSummary ?? null,
             extensionPanelMounted: Boolean(document.getElementById('chapterbuilder-panel')),
+            lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
+            manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
         };
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
         return output;
-    });
+    }, settingsTemplate);
 
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
@@ -111,6 +119,10 @@ try {
         'They search for an inn.',
     ]);
     assert.equal(result.summaryMarker, 'chapter-old');
+    assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
+    assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
+    assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
+    assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
     assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
