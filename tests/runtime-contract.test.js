@@ -41,6 +41,17 @@ test('SillyTavern interceptor replaces prompt messages without mutating transcri
     assert.equal(promptChat.length, 1, 'the two archived originals should be replaced by one summary');
     assert.match(promptChat[0].mes, /The party enters the city and the gates close/);
     assert.equal(promptChat[0].extra.chapterBuilderInjectedSummary, archived.id);
+
+    const currentChapter = state.chapters[1];
+    currentChapter.status = 'archived';
+    currentChapter.summary = 'Chapter two recap.';
+    const currentScene = state.scenes.find(scene => scene.id === 'scene-current');
+    currentScene.status = 'closed';
+    const continuePrompt = context.chat.map(message => ({ ...message, extra: { ...message.extra } }));
+    let continueAborted = false;
+    await globalThis.chapterBuilderGenerateInterceptor(continuePrompt, 4096, () => { continueAborted = true; }, 'continue');
+    assert.equal(continueAborted, true, 'continuing an archived final message must be blocked rather than silently changing its context');
+    assert.equal(context.chat.length, 3, 'the transcript must remain intact when an archived continuation is blocked');
     extension.onDisable();
     delete globalThis.SillyTavern;
     delete globalThis.document;
