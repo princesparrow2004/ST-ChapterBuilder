@@ -26,10 +26,18 @@ try {
             { name: 'Guard', is_user: false, mes: 'The city gates close.', extra: { chapterBuilderAnchor: 'old-2' } },
             { name: 'User', is_user: true, mes: 'They search for an inn.', extra: { chapterBuilderAnchor: 'active-1' } },
         ];
+        const profileCalls = [];
+        const mockProfiles = [{ id: 'profile-summary', name: 'Mock Summary Profile', api: 'openai', model: 'mock-model' }];
         const context = {
             chat: transcript,
             chatMetadata: { integrity: 'browser-e2e' },
-            extensionSettings: { chapterBuilder: { enabled: true, automaticDetection: true, assessmentMode: 'local-only', maxAssessmentsPerHour: 0 } },
+            extensionSettings: { disabledExtensions: [], connectionManager: { profiles: mockProfiles, selectedProfile: 'profile-summary' }, chapterBuilder: { enabled: true, automaticDetection: true, assessmentMode: 'local-only', maxAssessmentsPerHour: 0 } },
+            ConnectionManagerRequestService: {
+                getSupportedProfiles: () => mockProfiles,
+                getProfile: id => mockProfiles.find(profile => profile.id === id),
+                validateProfile: profile => ({ selected: 'openai', source: 'openai' }),
+                sendRequest: async (id, messages, maxTokens, options) => { profileCalls.push({ id, maxTokens, stream: options.stream }); return { content: 'CONNECTION_OK' }; },
+            },
             eventTypes: {},
             eventSource: { on() {}, off() {} },
             uuidv4: () => `browser-anchor-${++anchorCounter}`,
@@ -91,6 +99,11 @@ try {
             borderLeftWidth: getComputedStyle(sceneStyleFixture).borderLeftWidth,
             marginLeft: getComputedStyle(sceneStyleFixture).marginLeft,
         } : null;
+
+        const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
+        if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
+        document.querySelector('[data-action="test-summary-connection"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
@@ -172,6 +185,9 @@ Second line remains editable.';
             connectionProfileControls: [...document.querySelectorAll('[data-setting=\"summaryProfileId\"], [data-setting=\"boundaryProfileId\"]')].length,
             budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"]')].length,
             promptControls: [...document.querySelectorAll('[data-setting=\"summarySystemPrompt\"], [data-setting=\"boundarySystemPrompt\"]')].length,
+            profileCalls,
+            usageRequests: context.extensionSettings.chapterBuilder.usage?.requests ?? 0,
+            usageTokens: context.extensionSettings.chapterBuilder.usage?.estimatedTokens ?? 0,
             scanButton: Boolean(document.querySelector('[data-action=\"scan-now\"]')),
             summaryDialogStyles,
             sceneDividerStyle,
@@ -226,6 +242,10 @@ Second line remains editable.';
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
     assert.equal(result.budgetControls, 2, 'daily request and token budget controls must be mounted');
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
+    assert.equal(result.profileCalls.length, 1, 'the summary connection test must use the selected native Connection Manager profile');
+    assert.equal(result.profileCalls[0].id, 'profile-summary');
+    assert.equal(result.usageRequests, 1, 'connection test requests must be counted against the daily budget');
+    assert.ok(result.usageTokens > 0, 'estimated token usage must be recorded');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
     const toolbarWidths = Object.fromEntries(result.toolbarButtons.map(button => [button.action, button.width]));
