@@ -35,6 +35,7 @@ let anchorSaveTimer = null;
 let assessmentTimes = [];
 let registeredEventSource = null;
 let registeredHandlers = [];
+let lifecycleGeneration = 0;
 
 function getContext() {
     if (!globalThis.SillyTavern?.getContext) throw new Error('SillyTavern context is unavailable.');
@@ -477,6 +478,7 @@ function registerEvents() {
 
 function installRuntime() {
     if (runtime) return runtime;
+    const generation = ++lifecycleGeneration;
     const queue = new SerialQueue();
     runtime = {
         queue,
@@ -486,7 +488,7 @@ function installRuntime() {
             setState,
             queue,
             getChatToken: currentChatToken,
-            isCurrentChat,
+            isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
@@ -529,6 +531,7 @@ export async function activate() {
 }
 
 export function onDisable() {
+    lifecycleGeneration++;
     unregisterEvents();
     if (anchorSaveTimer) clearTimeout(anchorSaveTimer);
     anchorSaveTimer = null;
