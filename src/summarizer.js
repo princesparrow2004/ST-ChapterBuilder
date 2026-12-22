@@ -37,30 +37,35 @@ export function createSummarizer({
     }
 
     async function summarizeAnchors(anchorRefs, label, chatToken) {
-        if (!isCurrentChat(chatToken)) throw new Error('Chat changed before summary source retrieval.');
-        const context = getContext();
-        const messagesById = new Map();
-        for (const message of context.chat) {
-            const id = message?.extra?.chapterBuilderAnchor;
-            if (typeof id === 'string') messagesById.set(id, message);
-        }
+        return withInternalCallGuard(async () => {
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before summary source retrieval.');
+            const context = getContext();
+            const messagesById = new Map();
+            for (const message of context.chat) {
+                const id = message?.extra?.chapterBuilderAnchor;
+                if (typeof id === 'string') messagesById.set(id, message);
+            }
 
-        // Source text is read from the live SillyTavern transcript by stable
-        // anchors. It is never copied into extension metadata.
-        const source = [];
-        for (const item of anchorRefs) {
-            const ref = resolveStoredAnchor(item);
-            const message = ref ? messagesById.get(ref.id) : null;
-            if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
-            source.push({
-                role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
-                text: String(message.mes ?? ''),
-            });
-        }
-        if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
-        const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
-        const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
-        return generateSummary(prompt, chatToken);
+            // Source text is read from the live SillyTavern transcript by stable
+            // anchors. It is never copied into extension metadata.
+            const source = [];
+            for (const item of anchorRefs) {
+                const ref = resolveStoredAnchor(item);
+                const message = ref ? messagesById.get(ref.id) : null;
+                if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
+                source.push({
+                    role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
+                    text: String(message.mes ?? ''),
+                });
+            }
+            if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
+            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
+            const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
+            const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
+            const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
+            return parseSummaryOutput(text);
+        });
     }
 
     async function summarizeScene(sceneId) {
