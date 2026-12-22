@@ -51,6 +51,14 @@ try {
         const extension = await import(extensionUrl);
         await extension.activate();
         document.querySelector('#chapterbuilder-panel .inline-drawer-toggle')?.click();
+        // The extension settings drawer is collapsed by default in SillyTavern.
+        // Expand its content for deterministic layout measurements in this mobile E2E.
+        const panel = document.querySelector('#chapterbuilder-panel');
+        const settingsHost = document.querySelector('#extensions_settings2');
+        if (settingsHost) settingsHost.style.width = '100%';
+        if (panel) panel.style.width = '100%';
+        const drawerContent = panel?.querySelector('.inline-drawer-content');
+        if (drawerContent) drawerContent.style.display = 'block';
         await new Promise(resolve => setTimeout(resolve, 350));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
