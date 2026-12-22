@@ -126,6 +126,12 @@ try {
                 overflowWrap: getComputedStyle(button).overflowWrap,
             })),
             mobileActionLayout: getComputedStyle(document.querySelector('[data-chapter-list] .cb-actions')).display,
+            mobileToolbarWidth: Math.round(document.querySelector('#chapterbuilder-panel .cb-toolbar').getBoundingClientRect().width),
+            mobileToolbarButtons: [...document.querySelectorAll('#chapterbuilder-panel .cb-toolbar button')].map(button => ({
+                label: button.textContent,
+                width: Math.round(button.getBoundingClientRect().width),
+            })),
+            statusText: document.querySelector('[data-status]')?.textContent ?? '',
             panelBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel')).backgroundColor,
             numberInputBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).backgroundColor,
             numberInputColor: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).color,
@@ -156,6 +162,11 @@ try {
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
     assert.ok(result.mobileActionButtons.length >= 2);
+    assert.equal(result.mobileToolbarButtons.length, 3, 'all three primary chapter controls must be present');
+    assert.ok(result.mobileToolbarWidth >= 240, 'the primary action toolbar must retain a usable mobile width');
+    assert.ok(result.mobileToolbarButtons.every(button => button.width >= 240 && button.width >= result.mobileToolbarWidth * 0.9),
+        'New scene, Close & start chapter, and Archive current chapter must each fill the mobile toolbar width');
+    assert.equal(result.statusText, '2 chapters · 2 scenes', 'plural counts must remain grammatically correct');
     assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
     assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.panelBackground, 'rgb(0, 0, 0)', 'the extension panel must use a true AMOLED black background');

@@ -13,7 +13,24 @@
 .chapterbuilder-settings .cb-state-closing { opacity: 0.7; }
 .chapterbuilder-settings .cb-footnote { opacity: 0.65; font-size: 0.8em; margin-top: 0.75rem; }
 @media (max-width: 600px) {
-    .chapterbuilder-settings .cb-toolbar { display: grid; grid-template-columns: 1fr; }
+    .chapterbuilder-settings .cb-toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+        min-width: 0;
+    }
+    .chapterbuilder-settings .cb-toolbar button {
+        box-sizing: border-box;
+        display: block;
+        width: 100% !important;
+        min-width: 0;
+        max-width: 100%;
+        justify-self: stretch;
+        flex: none;
+        white-space: normal;
+        overflow-wrap: normal;
+        word-break: normal;
+    }
     .chapterbuilder-settings .cb-setting { align-items: flex-start; flex-direction: column; }
     .chapterbuilder-settings .cb-setting select { max-width: 100%; width: 100%; }
 }
