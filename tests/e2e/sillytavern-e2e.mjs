@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const settingsTemplate = await readFile(new URL('../../settings.html', import.meta.url), 'utf8');
+const extensionStyles = await readFile(new URL('../../style.css', import.meta.url), 'utf8');
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -14,7 +15,10 @@ try {
     await page.setViewportSize({ width: 393, height: 852 });
     await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext), { timeout: 60_000 });
 
-    const result = await page.evaluate(async (settingsHtml) => {
+    const result = await page.evaluate(async ({ settingsHtml, styles }) => {
+        const style = document.createElement('style');
+        style.textContent = styles;
+        document.head.append(style);
         const originalGetContext = window.SillyTavern.getContext;
         let anchorCounter = 0;
         const transcript = [
@@ -126,7 +130,7 @@ try {
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
         return output;
-    }, settingsTemplate);
+    }, { settingsHtml: settingsTemplate, styles: extensionStyles });
 
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
