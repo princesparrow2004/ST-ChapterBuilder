@@ -154,13 +154,15 @@ export function createSummarizer({
         }, { key: `chapter:${chapterId}` });
     }
 
-    async function assessBoundary(message, previousMessage, chatToken = getChatToken()) {
+    async function assessBoundary(message, previousMessage, chatToken = getChatToken(), scenarioHints = '') {
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before boundary assessment.');
             const prompt = [
                 'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
                 'Return JSON only: {"scene": boolean, "chapter": boolean, "reason": string, "confidence": number}.',
                 'A chapter boundary must also be a scene boundary. Be conservative; ordinary movement or dialogue is not automatically a scene change.',
+                'SCENARIO AWARENESS (lorebook/entity hints only; this is not conversation history):',
+                String(scenarioHints ?? '').slice(0, 2400),
                 'PREVIOUS MESSAGE:',
                 String(previousMessage?.mes ?? '').slice(-2500),
                 'CURRENT MESSAGE:',
