@@ -458,3 +458,193 @@ export function buildContextChat(chat, state, assistantName = 'Assistant') {
     }
     return result;
 }
+
+
+// Manual organization operations. They change anchor membership only; source
+// transcript text remains in SillyTavern and is never copied into metadata.
+function requireChapter(state, id) {
+    const chapter = state.chapters.find(item => item.id === id);
+    if (!chapter) throw new Error('Chapter not found.');
+    return chapter;
+}
+function requireScene(state, id) {
+    const scene = state.scenes.find(item => item.id === id);
+    if (!scene) throw new Error('Scene not found.');
+    return scene;
+}
+function rebuildChapterAnchors(state, chapter) {
+    const refs = [];
+    const seen = new Set();
+    for (const sceneId of chapter.sceneIds) {
+        const scene = state.scenes.find(item => item.id === sceneId);
+        for (const item of scene?.messageAnchors ?? []) {
+            const ref = resolveStoredAnchor(item);
+            if (ref && !seen.has(ref.id)) { seen.add(ref.id); refs.push({ ...ref }); }
+        }
+    }
+    chapter.messageAnchors = refs;
+    chapter.updatedAt = Date.now();
+    state.updatedAt = Date.now();
+}
+function touchChapterSummary(chapter) {
+    // Keep a previous valid archived summary in place until background
+    // regeneration commits a replacement.
+    chapter.summaryStale = true;
+    chapter.updatedAt = Date.now();
+}
+export function renameChapter(state, chapterId, title) {
+    const chapter = requireChapter(state, chapterId);
+    const clean = String(title ?? '').trim();
+    if (!clean) throw new Error('A chapter title is required.');
+    chapter.title = clean;
+    chapter.updatedAt = state.updatedAt = Date.now();
+    return chapter;
+}
+export function renameScene(state, sceneId, title) {
+    const scene = requireScene(state, sceneId);
+    const clean = String(title ?? '').trim();
+    if (!clean) throw new Error('A scene title is required.');
+    scene.title = clean;
+    scene.updatedAt = state.updatedAt = Date.now();
+    return scene;
+}
+export function editChapterSummary(state, chapterId, summary) {
+    const chapter = requireChapter(state, chapterId);
+    const clean = String(summary ?? '').trim();
+    if (!clean) throw new Error('A chapter summary cannot be empty.');
+    chapter.summary = clean;
+    chapter.summaryStale = false;
+    chapter.updatedAt = state.updatedAt = Date.now();
+    return chapter;
+}
+export function editSceneSummary(state, sceneId, summary) {
+    const scene = requireScene(state, sceneId);
+    const clean = String(summary ?? '').trim();
+    if (!clean) throw new Error('A scene summary cannot be empty.');
+    scene.summary = clean;
+    scene.updatedAt = state.updatedAt = Date.now();
+    return scene;
+}
+export function reassignScene(state, sceneId, targetChapterId) {
+    const scene = requireScene(state, sceneId);
+    const source = requireChapter(state, scene.chapterId);
+    const target = requireChapter(state, targetChapterId);
+    if (source.id === target.id) return scene;
+    if (source.status === CLOSING || target.status === CLOSING) throw new Error('Scenes cannot be reassigned while a chapter is closing.');
+    if (source.status !== target.status) throw new Error('Reassignment must stay within the same context lifecycle state (active or archived).');
+    if (target.sceneIds.includes(scene.id)) throw new Error('The target chapter already contains this scene.');
+    source.sceneIds = source.sceneIds.filter(id => id !== scene.id);
+    target.sceneIds.push(scene.id);
+    scene.chapterId = target.id;
+    rebuildChapterAnchors(state, source);
+    rebuildChapterAnchors(state, target);
+    if (source.status === ARCHIVED) { touchChapterSummary(source); touchChapterSummary(target); }
+    if (state.activeSceneId === scene.id) state.activeChapterId = target.id;
+    return scene;
+}
+export function splitSceneAtAnchor(state, sceneId, firstAnchorOfNewScene, title = '') {
+    const scene = requireScene(state, sceneId);
+    const chapter = requireChapter(state, scene.chapterId);
+    if (chapter.status === CLOSING) throw new Error('A scene cannot be split while its chapter is closing.');
+    const index = scene.messageAnchors.findIndex(item => resolveStoredAnchor(item)?.id === firstAnchorOfNewScene);
+    if (index <= 0) throw new Error('Choose a message after the first message to start the new scene.');
+    const moved = scene.messageAnchors.splice(index);
+    const next = {
+        ...scene,
+        id: createId('scene'),
+        title: String(title || `Scene ${state.scenes.length + 1}`),
+        status: scene.status,
+        messageAnchors: moved,
+        summary: '',
+        charactersPresent: [], charactersMentioned: [], presenceChanges: [],
+        location: '', storyTime: '', events: [], unresolvedThreads: [],
+        createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    scene.summary = '';
+    scene.updatedAt = Date.now();
+    const position = chapter.sceneIds.indexOf(scene.id);
+    chapter.sceneIds.splice(position + 1, 0, next.id);
+    state.scenes.push(next);
+    rebuildChapterAnchors(state, chapter);
+    if (state.activeSceneId === scene.id) state.activeSceneId = next.id;
+    if (chapter.status === ARCHIVED) touchChapterSummary(chapter);
+    return next;
+}
+export function mergeScenes(state, sourceSceneId, targetSceneId) {
+    if (sourceSceneId === targetSceneId) throw new Error('Choose two different scenes.');
+    const source = requireScene(state, sourceSceneId);
+    const target = requireScene(state, targetSceneId);
+    if (source.chapterId !== target.chapterId || source.status !== target.status) {
+        throw new Error('Scenes can only be merged within the same chapter and lifecycle state.');
+    }
+    const chapter = requireChapter(state, target.chapterId);
+    if (chapter.status === CLOSING) throw new Error('Scenes cannot be merged while the chapter is closing.');
+    const order = chapter.sceneIds;
+    const targetIndex = order.indexOf(target.id);
+    const sourceIndex = order.indexOf(source.id);
+    const earlier = targetIndex <= sourceIndex ? target : source;
+    const later = earlier === target ? source : target;
+    earlier.messageAnchors.push(...later.messageAnchors);
+    earlier.summary = '';
+    earlier.updatedAt = Date.now();
+    chapter.sceneIds = order.filter(id => id !== later.id);
+    state.scenes = state.scenes.filter(item => item.id !== later.id);
+    if (state.activeSceneId === later.id) state.activeSceneId = earlier.id;
+    rebuildChapterAnchors(state, chapter);
+    if (chapter.status === ARCHIVED) touchChapterSummary(chapter);
+    return earlier;
+}
+export function splitChapterBeforeScene(state, chapterId, firstSceneOfNewChapter, title = '') {
+    const chapter = requireChapter(state, chapterId);
+    if (chapter.status === CLOSING) throw new Error('A chapter cannot be split while it is closing.');
+    const index = chapter.sceneIds.indexOf(firstSceneOfNewChapter);
+    if (index <= 0) throw new Error('Choose a scene after the first scene to start the new chapter.');
+    const movedIds = chapter.sceneIds.splice(index);
+    const next = {
+        ...chapter,
+        id: createId('chapter'),
+        title: String(title || `Chapter ${state.chapters.length + 1}`),
+        sceneIds: movedIds,
+        messageAnchors: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+    };
+    for (const sceneId of movedIds) {
+        const scene = requireScene(state, sceneId);
+        scene.chapterId = next.id;
+    }
+    state.chapters.splice(state.chapters.indexOf(chapter) + 1, 0, next);
+    rebuildChapterAnchors(state, chapter);
+    rebuildChapterAnchors(state, next);
+    if (chapter.status === ARCHIVED) {
+        // Retain the old valid summary as a temporary fallback in both
+        // archived replacements until each chapter is regenerated.
+        touchChapterSummary(chapter);
+        touchChapterSummary(next);
+    }
+    if (movedIds.includes(state.activeSceneId)) state.activeChapterId = next.id;
+    return next;
+}
+export function mergeChapters(state, sourceChapterId, targetChapterId) {
+    if (sourceChapterId === targetChapterId) throw new Error('Choose two different chapters.');
+    const source = requireChapter(state, sourceChapterId);
+    const target = requireChapter(state, targetChapterId);
+    if (source.status !== ARCHIVED || target.status !== ARCHIVED) {
+        throw new Error('Only archived chapters can be merged safely.');
+    }
+    const targetIndex = state.chapters.indexOf(target);
+    const sourceIndex = state.chapters.indexOf(source);
+    const earlier = targetIndex <= sourceIndex ? target : source;
+    const later = earlier === target ? source : target;
+    for (const sceneId of later.sceneIds) {
+        const scene = requireScene(state, sceneId);
+        scene.chapterId = earlier.id;
+    }
+    earlier.sceneIds.push(...later.sceneIds);
+    earlier.messageAnchors.push(...later.messageAnchors);
+    earlier.summary = [earlier.summary, later.summary].filter(Boolean).join('\n\n');
+    touchChapterSummary(earlier);
+    state.chapters = state.chapters.filter(item => item.id !== later.id);
+    state.updatedAt = Date.now();
+    return earlier;
+}
