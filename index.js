@@ -33,6 +33,8 @@ let runtime = null;
 let messageWork = Promise.resolve();
 let anchorSaveTimer = null;
 let assessmentTimes = [];
+let registeredEventSource = null;
+let registeredHandlers = [];
 
 function getContext() {
     if (!globalThis.SillyTavern?.getContext) throw new Error('SillyTavern context is unavailable.');
@@ -192,16 +194,12 @@ async function closeCurrentChapter() {
     if (!chapter) return null;
     updateChapterAnchorsFromScenes(state);
     await setState(state);
-    try {
-        await runtime.summarizer.summarizeChapter(chapter.id);
-        return chapter.id;
-    } catch (error) {
-        const latest = getState();
-        failChapterClosing(latest, chapter.id);
-        await setState(latest);
-        notify(`Chapter was not archived: ${error.message}`, 'error');
-        throw error;
-    }
+    runtime.summarizer.summarizeChapter(chapter.id).catch(error => {
+        console.warn('[ChapterBuilder] Chapter remains in closing state; originals remain in context.', error);
+        notify(`Chapter summary failed. The chapter remains in context; use Retry archive: ${error.message}`, 'warning');
+        renderPanel();
+    });
+    return chapter.id;
 }
 
 async function createNextChapter(title = '') {
@@ -232,12 +230,23 @@ async function handleNewMessage() {
     const state = reconciled.state;
     const currentMessage = context.chat[context.chat.length - 1];
     const previousMessage = context.chat.length > 1 ? context.chat[context.chat.length - 2] : null;
+    const currentAnchor = currentMessage?.extra?.chapterBuilderAnchor;
+    const alreadyAssigned = state.scenes.some(scene => scene.messageAnchors.some(ref => (typeof ref === 'string' ? ref : ref.id) === currentAnchor));
+
+    // Existing-message edits and swipes update their fingerprint but never
+    // create a second scene membership or trigger a new boundary.
+    if (alreadyAssigned) {
+        updateChapterAnchorsFromScenes(state);
+        await setState(state);
+        renderPanel();
+        return;
+    }
+
     let boundary = detectBoundary(currentMessage, previousMessage);
     const settings = getSettings();
-
-    if (settings.automaticDetection && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
+    if (settings.automaticDetection && previousMessage && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
         try {
-            const llmBoundary = await assessBoundary(currentMessage, previousMessage);
+            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token);
             if (llmBoundary) boundary = {
                 scene: Boolean(llmBoundary.scene),
                 chapter: Boolean(llmBoundary.chapter),
@@ -248,55 +257,44 @@ async function handleNewMessage() {
             console.debug('[ChapterBuilder] Optional boundary assessment failed; using local signals.', error);
         }
     }
-
     if (!isCurrentChat(token)) return;
-    const activeScene = state.scenes.find(x => x.id === state.activeSceneId);
-    const currentAnchor = currentMessage?.extra?.chapterBuilderAnchor;
-    const alreadyAssigned = state.scenes.some(scene => scene.messageAnchors.some(ref => (typeof ref === 'string' ? ref : ref.id) === currentAnchor));
 
-    if (settings.automaticDetection && boundary.scene && activeScene && activeScene.messageAnchors.length) {
-        closeScene(state);
-        if (boundary.chapter) {
-            const closingChapter = state.chapters.find(x => x.id === state.activeChapterId);
-            if (closingChapter) {
-                closingChapter.status = 'closing';
-                state.activeChapterId = null;
-                state.activeSceneId = null;
-                updateChapterAnchorsFromScenes(state);
-                await setState(state);
-                try {
-                    await runtime.summarizer.summarizeChapter(closingChapter.id);
-                } catch (error) {
-                    const latest = getState();
-                    failChapterClosing(latest, closingChapter.id);
-                    await setState(latest);
-                    notify('Automatic chapter archive failed; its original messages remain in context.', 'warning');
-                    return;
-                }
-                if (!isCurrentChat(token)) return;
-                const latest = getState();
-                const nextChapter = createChapter(latest);
-                createScene(latest, nextChapter);
-                addMessageToActiveScene(latest, anchorResult.records.get(currentAnchor));
-                updateChapterAnchorsFromScenes(latest);
-                await setState(latest);
+    const activeScene = state.scenes.find(x => x.id === state.activeSceneId && x.status === 'active');
+    if (settings.automaticDetection && boundary.chapter && activeScene?.messageAnchors.length) {
+        const closingChapter = beginChapterClosing(state);
+        if (closingChapter) {
+            const nextChapter = createChapter(state);
+            createScene(state, nextChapter);
+            addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+            updateChapterAnchorsFromScenes(state);
+            await setState(state);
+            runtime.summarizer.summarizeChapter(closingChapter.id).catch(error => {
+                console.warn('[ChapterBuilder] Automatic chapter archive failed; originals remain in context.', error);
+                notify('A chapter is still closing. Its original messages remain in AI context until the summary succeeds.', 'warning');
                 renderPanel();
-                return;
-            }
+            });
+            renderPanel();
+            return;
         }
-        const current = getState();
-        const chapter = current.chapters.find(x => x.id === current.activeChapterId && x.status === 'active') ?? createChapter(current);
-        createScene(current, chapter);
-        addMessageToActiveScene(current, anchorResult.records.get(currentAnchor));
-        updateChapterAnchorsFromScenes(current);
-        await setState(current);
-        const closed = state.scenes.find(x => x.status === 'closed' && x.id !== current.activeSceneId);
-        if (closed?.messageAnchors.length) runtime.summarizer.summarizeScene(closed.id).catch(error => console.warn('[ChapterBuilder] Scene summary failed.', error));
+    }
+
+    if (settings.automaticDetection && boundary.scene && activeScene?.messageAnchors.length) {
+        const closedScene = closeScene(state);
+        const { chapter } = ensureActiveStructure(state);
+        createScene(state, chapter);
+        addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+        updateChapterAnchorsFromScenes(state);
+        await setState(state);
+        if (closedScene?.messageAnchors.length) {
+            runtime.summarizer.summarizeScene(closedScene.id).catch(error => {
+                console.warn('[ChapterBuilder] Scene summary failed; source transcript remains intact.', error);
+            });
+        }
         renderPanel();
         return;
     }
 
-    if (!alreadyAssigned) addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
+    addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
     updateChapterAnchorsFromScenes(state);
     await setState(state);
     renderPanel();
@@ -330,6 +328,17 @@ async function reconcileCurrentChat() {
     updateChapterAnchorsFromScenes(state);
     await setState(state);
     if (anchorResult.changed) scheduleAnchorSave();
+
+    const changedAnchors = new Set(reconciled.changedAnchorIds ?? []);
+    if (changedAnchors.size) {
+        for (const chapter of state.chapters.filter(x => x.status === ARCHIVED)) {
+            if (chapter.messageAnchors.some(ref => changedAnchors.has(typeof ref === 'string' ? ref : ref.id))) {
+                runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
+                    console.warn('[ChapterBuilder] Archived chapter refresh failed; previous summary retained.', error);
+                });
+            }
+        }
+    }
     renderPanel();
 }
 
@@ -422,12 +431,24 @@ async function onChatChanged() {
     await reconcileCurrentChat();
 }
 
+function unregisterEvents() {
+    if (registeredEventSource?.off) {
+        for (const [eventName, handler] of registeredHandlers) registeredEventSource.off(eventName, handler);
+    }
+    registeredHandlers = [];
+    registeredEventSource = null;
+}
+
 function registerEvents() {
     const context = getContext();
     const events = context.eventTypes ?? context.event_types;
-    if (!context.eventSource || !events) return;
+    if (!context.eventSource || !events || registeredEventSource === context.eventSource) return;
+    unregisterEvents();
+    registeredEventSource = context.eventSource;
     const listen = (name, handler) => {
-        if (events[name]) context.eventSource.on(events[name], handler);
+        if (!events[name]) return;
+        context.eventSource.on(events[name], handler);
+        registeredHandlers.push([events[name], handler]);
     };
     listen('APP_READY', async () => {
         await mountPanel();
@@ -437,18 +458,9 @@ function registerEvents() {
     listen('CHAT_CREATED', onChatChanged);
     listen('MESSAGE_SENT', enqueueMessageWork);
     listen('MESSAGE_RECEIVED', enqueueMessageWork);
-    listen('MESSAGE_EDITED', async () => {
-        await reconcileCurrentChat();
-        const state = getState();
-        for (const chapter of state.chapters.filter(x => x.status === ARCHIVED)) {
-            runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => console.warn('[ChapterBuilder] Edit-triggered regeneration failed.', error));
-        }
-    });
+    listen('MESSAGE_EDITED', onChatChanged);
     listen('MESSAGE_DELETED', onChatChanged);
-    listen('MESSAGE_SWIPED', async () => {
-        await reconcileCurrentChat();
-        enqueueMessageWork();
-    });
+    listen('MESSAGE_SWIPED', onChatChanged);
 }
 
 function installRuntime() {
@@ -461,7 +473,8 @@ function installRuntime() {
             getState,
             setState,
             queue,
-            isCurrentChat: () => true,
+            getChatToken: currentChatToken,
+            isCurrentChat,
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
@@ -475,7 +488,10 @@ function installRuntime() {
 globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize, abort, type) {
     if (!runtime || runtime.summarizer.isInternalCall() || !getSettings().enabled) return;
     try {
-        const state = getState();
+        const context = getContext();
+        const reconciled = reconcileState(getState(), context.chat);
+        const state = reconciled.state;
+        if (reconciled.changed) await setState(state);
         const archived = state.chapters.filter(chapter => chapter.status === ARCHIVED);
         if (!archived.length) return;
         const replacement = buildContextChat(chat, state);
@@ -499,6 +515,7 @@ export async function activate() {
 }
 
 export function onDisable() {
+    unregisterEvents();
     if (anchorSaveTimer) clearTimeout(anchorSaveTimer);
     anchorSaveTimer = null;
     runtime?.queue.close();
