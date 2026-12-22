@@ -441,7 +441,7 @@ export function buildContextChat(chat, state, assistantName = 'Assistant') {
     const result = [];
     for (let i = 0; i <= chat.length; i++) {
         for (const chapter of insertAt.get(i) ?? []) {
-            const summaryText = `[Archived Chapter: ${chapter.title}]\\n${chapter.summary}`;
+            const summaryText = `[Archived Chapter: ${chapter.title}]\n${chapter.summary}`;
             result.push({
                 name: assistantName || 'Assistant',
                 is_user: false,
