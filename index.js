@@ -655,6 +655,9 @@ function renderPanel() {
             const target = latest.chapters.find(item => item.id === chapter.id);
             if (target) { target.summary = ''; target.summaryStale = false; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
         }, chapter.status === ARCHIVED);
+        if (chapter.status === 'active' && chapter.messageAnchors.length) {
+            addAction(chapterActions, 'Generate chapter summary', () => runtime.summarizer.summarizeChapter(chapter.id, { allowActive: true }).then(() => { notify('Chapter summary generated.', 'success'); renderPanel(); }));
+        }
         if (chapter.status === ARCHIVED) {
             addAction(chapterActions, 'Regenerate summary', () => regenerateArchivedChapter(chapter.id));
             const previous = state.chapters[state.chapters.indexOf(chapter) - 1];
@@ -685,6 +688,7 @@ function renderPanel() {
             ].filter(Boolean);
             sceneDetails.textContent = detailParts.join(' · ');
             sceneItem.append(sceneTitle, sceneText);
+            if (scene.messageAnchors.length) addAction(sceneActions, 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
             if (detailParts.length) sceneItem.append(sceneDetails);
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
