@@ -407,6 +407,29 @@ function renderPanel() {
         const summary = document.createElement('p');
         summary.textContent = chapter.summary || 'No chapter summary yet.';
         item.append(heading, summary);
+        for (const sceneId of chapter.sceneIds) {
+            const scene = state.scenes.find(entry => entry.id === sceneId);
+            if (!scene) continue;
+            const sceneItem = document.createElement('div');
+            sceneItem.className = 'cb-scene';
+            const sceneTitle = document.createElement('strong');
+            sceneTitle.textContent = scene.title;
+            const sceneText = document.createElement('p');
+            sceneText.textContent = scene.summary || 'Scene summary pending.';
+            const sceneDetails = document.createElement('small');
+            const detailParts = [
+                scene.location ? `Location: ${scene.location}` : '',
+                scene.storyTime ? `Time: ${scene.storyTime}` : '',
+                scene.charactersPresent?.length ? `Present: ${scene.charactersPresent.join(', ')}` : '',
+                scene.charactersMentioned?.length ? `Mentioned: ${scene.charactersMentioned.join(', ')}` : '',
+                scene.presenceChanges?.length ? `Presence: ${scene.presenceChanges.join('; ')}` : '',
+                scene.unresolvedThreads?.length ? `Open threads: ${scene.unresolvedThreads.join('; ')}` : '',
+            ].filter(Boolean);
+            sceneDetails.textContent = detailParts.join(' · ');
+            sceneItem.append(sceneTitle, sceneText);
+            if (detailParts.length) sceneItem.append(sceneDetails);
+            item.append(sceneItem);
+        }
         if (chapter.status === 'closing') {
             const retry = document.createElement('button');
             retry.type = 'button';
