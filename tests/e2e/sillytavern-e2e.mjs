@@ -51,18 +51,15 @@ try {
         const extension = await import(extensionUrl);
         await extension.activate();
         document.querySelector('#chapterbuilder-panel .inline-drawer-toggle')?.click();
-        // The extension settings drawer is collapsed by default in SillyTavern.
-        // Expand its content for deterministic layout measurements in this mobile E2E.
+        // Move the mounted settings panel into a visible, phone-width fixture so
+        // the browser measures real CSS widths rather than SillyTavern's hidden tab.
         const panel = document.querySelector('#chapterbuilder-panel');
-        const settingsHost = document.querySelector('#extensions_settings2');
-        if (settingsHost) {
-            settingsHost.style.display = 'block';
-            settingsHost.style.width = '360px';
-            settingsHost.style.maxWidth = '100vw';
-        }
         if (panel) {
+            document.body.append(panel);
             panel.style.display = 'block';
-            panel.style.width = '100%';
+            panel.style.boxSizing = 'border-box';
+            panel.style.width = '360px';
+            panel.style.maxWidth = '100vw';
         }
         const drawer = panel?.querySelector('.inline-drawer');
         if (drawer) {
