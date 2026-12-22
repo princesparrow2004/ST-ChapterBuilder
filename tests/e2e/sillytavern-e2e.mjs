@@ -76,7 +76,17 @@ try {
         let aborted = false;
         await window.chapterBuilderGenerateInterceptor(promptChat, 4096, () => { aborted = true; }, 'normal');
 
+        const currentChapter = context.chatMetadata.stChapterBuilder.chapters[1];
+        currentChapter.status = 'archived';
+        currentChapter.summary = 'Chapter two recap.';
+        const currentScene = context.chatMetadata.stChapterBuilder.scenes.find(scene => scene.id === 'scene-current');
+        currentScene.status = 'closed';
+        const continuePrompt = transcript.map(message => ({ ...message, extra: { ...message.extra } }));
+        let continueAborted = false;
+        await window.chapterBuilderGenerateInterceptor(continuePrompt, 4096, () => { continueAborted = true; }, 'continue');
+
         const output = {
+            continueAborted,
             interceptorLoaded: typeof window.chapterBuilderGenerateInterceptor === 'function',
             aborted,
             promptMessages: promptChat.map(message => message.mes),
@@ -101,6 +111,7 @@ try {
         'They search for an inn.',
     ]);
     assert.equal(result.summaryMarker, 'chapter-old');
+    assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
 } finally {
