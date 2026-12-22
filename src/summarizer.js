@@ -120,7 +120,7 @@ export function createSummarizer({
         }, { key: `scene:${sceneId}` });
     }
 
-    async function summarizeChapter(chapterId, { archivedRegeneration = false } = {}) {
+    async function summarizeChapter(chapterId, { archivedRegeneration = false, allowActive = false } = {}) {
         const chatToken = getChatToken();
         return queue.enqueue(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before chapter summary work began.');
@@ -128,7 +128,8 @@ export function createSummarizer({
             let chapter = state.chapters.find(x => x.id === chapterId);
             if (!chapter) throw new Error('Chapter not found.');
             if (archivedRegeneration && chapter.status !== ARCHIVED) throw new Error('Only archived chapters can be regenerated.');
-            if (!archivedRegeneration && chapter.status !== CLOSING) throw new Error('Chapter must be closing before its first archive.');
+            if (!archivedRegeneration && !allowActive && chapter.status !== CLOSING) throw new Error('Chapter must be closing before its first archive.');
+            if (allowActive && chapter.status !== 'active') throw new Error('Manual summary generation without archiving is only available for the active chapter.');
             const anchors = [...chapter.messageAnchors];
             if (!anchors.length) throw new Error('The chapter has no source message anchors.');
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-start' : 'chapter-summary-start', id: chapterId });
@@ -184,7 +185,8 @@ export function createSummarizer({
             const target = latest.chapters.find(x => x.id === chapterId);
             if (!target) return null;
             if (archivedRegeneration && target.status !== ARCHIVED) throw new Error('Chapter state changed during regeneration.');
-            if (!archivedRegeneration && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
+            if (!archivedRegeneration && !allowActive && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
+            if (allowActive && target.status !== 'active') throw new Error('Active chapter state changed before summary commit.');
             const currentChapterAnchors = target.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id);
             const expectedChapterAnchors = anchors.map(ref => resolveStoredAnchor(ref)?.id);
             if (JSON.stringify(currentChapterAnchors) !== JSON.stringify(expectedChapterAnchors)) throw new Error('Chapter source membership changed during summary generation; the previous summary was retained.');
@@ -193,7 +195,7 @@ export function createSummarizer({
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();
-            if (!archivedRegeneration) target.status = ARCHIVED;
+            if (!archivedRegeneration && !allowActive) target.status = ARCHIVED;
             await setState(latest);
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-complete' : 'chapter-archived', id: chapterId });
             return result;
