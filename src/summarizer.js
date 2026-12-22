@@ -12,7 +12,8 @@ export function createSummarizer({
     onStatus = () => {},
     onBeforeRequest = () => null,
     onAfterRequest = () => {},
-    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),\n    getSystemPrompt = (kind, fallback) => fallback,
+    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),
+    getSystemPrompt = (kind, fallback) => fallback,
 }) {
     let internalCallDepth = 0;
 
