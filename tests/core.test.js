@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    ARCHIVED, ACTIVE, CLOSING, addMessageToActiveScene, archiveChapter,
+    beginChapterClosing, buildContextChat, createChapter, createEmptyState,
+    createScene, detectBoundary, ensureActiveStructure, ensureMessageAnchors,
+    failChapterClosing, fingerprintMessage, normalizeState, parseSummaryOutput,
+    reconcileState, replaceArchivedSummary,
+} from '../src/core.js';
+
+function fixtureChat(texts = ['hello', 'world']) {
+    return texts.map((mes, i) => ({ name: i % 2 ? 'Character' : 'User', is_user: i % 2 === 0, mes, send_date: String(i), extra: {} }));
+}
+
+test('anchors include Message 0 and remain stable across index shifts', () => {
+    const chat = fixtureChat();
+    const first = ensureMessageAnchors(chat, (() => { let i = 0; return () => `id-${++i}`; })());
+    assert.equal(first.records.size, 2);
+    const id = chat[1].extra.chapterBuilderAnchor;
+    chat.splice(0, 1);
+    const second = ensureMessageAnchors(chat, () => 'unused');
+    assert.equal(chat[0].extra.chapterBuilderAnchor, id);
+    assert.equal(second.changed, false);
+});
+
+test('duplicate cloned anchors are repaired rather than colliding', () => {
+    const chat = fixtureChat();
+    chat[0].extra.chapterBuilderAnchor = 'duplicate';
+    chat[1].extra.chapterBuilderAnchor = 'duplicate';
+    let next = 0;
+    ensureMessageAnchors(chat, () => `new-${++next}`);
+    assert.notEqual(chat[0].extra.chapterBuilderAnchor, chat[1].extra.chapterBuilderAnchor);
+});
+
+test('initial structure and message assignment keep only anchor metadata', () => {
+    const state = createEmptyState();
+    const { chapter, scene } = ensureActiveStructure(state);
+    addMessageToActiveScene(state, { id: 'm1', fingerprint: 'abc' });
+    assert.equal(chapter.messageAnchors[0].id, 'm1');
+    assert.equal(scene.messageAnchors[0].fingerprint, 'abc');
+    assert.equal(JSON.stringify(state).includes('raw transcript text'), false);
+});
+
+test('chapter lifecycle archives only after a valid summary', () => {
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    createScene(state, chapter);
+    assert.equal(beginChapterClosing(state).status, CLOSING);
+    assert.throws(() => archiveChapter(state, chapter.id, ''), /non-empty/);
+    archiveChapter(state, chapter.id, 'A valid summary.');
+    assert.equal(chapter.status, ARCHIVED);
+    assert.throws(() => replaceArchivedSummary(state, chapter.id, ''), /non-empty/);
+    replaceArchivedSummary(state, chapter.id, 'Improved summary.');
+    assert.equal(chapter.status, ARCHIVED);
+    assert.equal(chapter.summary, 'Improved summary.');
+});
+
+test('failed chapter close returns to active and keeps originals available', () => {
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    assert.equal(beginChapterClosing(state).status, CLOSING);
+    assert.equal(failChapterClosing(state, chapter.id), true);
+    assert.equal(chapter.status, ACTIVE);
+    assert.equal(scene.status, ACTIVE);
+});
+
+test('archived context replacement excludes originals and injects each summary once', () => {
+    const chat = fixtureChat(['one', 'two', 'three']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `m-${++i}`; })());
+    const state = createEmptyState();
+    const chapter = createChapter(state, 'Old chapter');
+    const scene = createScene(state, chapter);
+    for (const message of chat.slice(0, 2)) addMessageToActiveScene(state, { id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message) });
+    scene.status = 'closed';
+    chapter.status = CLOSING;
+    archiveChapter(state, chapter.id, 'The first two messages happened.');
+    const output = buildContextChat(chat, state);
+    assert.equal(output.length, 2);
+    assert.match(output[0].mes, /The first two messages happened/);
+    assert.equal(output[0].extra.chapterBuilderInjectedSummary, chapter.id);
+    assert.equal(output[1].mes, 'three');
+});
+
+test('unarchived active messages remain unchanged', () => {
+    const chat = fixtureChat();
+    ensureMessageAnchors(chat);
+    const state = createEmptyState();
+    const output = buildContextChat(chat, state);
+    assert.deepEqual(output, chat);
+});
+
+test('reconciliation drops stale branch/deletion anchors without storing raw text', () => {
+    const chat = fixtureChat(['kept', 'removed']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `m-${++i}`; })());
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    for (const message of chat) addMessageToActiveScene(state, { id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message) });
+    const result = reconcileState(state, chat.slice(0, 1));
+    assert.equal(result.state.scenes[0].messageAnchors.length, 1);
+    assert.equal(result.state.chapters[0].messageAnchors.length, 1);
+});
+
+test('boundary detector distinguishes explicit scene and chapter transitions', () => {
+    const previous = { mes: 'They continue talking.' };
+    assert.equal(detectBoundary({ mes: '---\nA new place.' }, previous).scene, true);
+    assert.equal(detectBoundary({ mes: '[New Chapter]\nMonths later.' }, previous).chapter, true);
+    assert.equal(detectBoundary({ mes: 'Later, he answers.' }, previous).needsAssessment, true);
+});
+
+test('summary parser strips reasoning tags and validates structured output', () => {
+    const parsed = parseSummaryOutput('<think>hidden</think>{"title":"Arrival","summary":"They reach the city."}');
+    assert.deepEqual(parsed, { title: 'Arrival', summary: 'They reach the city.' });
+    assert.throws(() => parseSummaryOutput('{"title":"Missing"}'), /missing/);
+    assert.throws(() => parseSummaryOutput('   '), /empty/);
+});
