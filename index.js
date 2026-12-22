@@ -566,6 +566,18 @@ globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize,
         }
         const archived = state.chapters.filter(chapter => chapter.status === ARCHIVED);
         if (!archived.length) return;
+
+        const lastTranscriptMessage = context.chat?.at(-1);
+        const lastAnchor = lastTranscriptMessage?.extra?.chapterBuilderAnchor;
+        const lastArchivedChapter = archived.find(chapter =>
+            chapter.messageAnchors.some(ref => (typeof ref === 'string' ? ref : ref.id) === lastAnchor)
+        );
+        if (lastArchivedChapter && ['continue', 'regenerate', 'swipe'].includes(type)) {
+            notify('That message belongs to an archived chapter. Start a new chapter before continuing, regenerating, or swiping it.', 'warning');
+            abort(true);
+            return;
+        }
+
         const replacement = buildContextChat(chat, state, context.name2 || 'Assistant');
         chat.splice(0, chat.length, ...replacement);
     } catch (error) {
