@@ -32,6 +32,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     chapterSummaryScan: true,
     summaryProfileId: '',
     boundaryProfileId: '',
+    summarySystemPrompt: '',
+    boundarySystemPrompt: '',
     dailyRequestLimit: 80,
     dailyTokenLimit: 80000,
     usage: { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 },
@@ -63,6 +65,8 @@ function getSettings() {
     settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
     settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
     if (!settings.usage || settings.usage.day !== new Date().toISOString().slice(0, 10)) settings.usage = { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 };
+    settings.usage.requests = Math.max(0, Number(settings.usage.requests) || 0);
+    settings.usage.estimatedTokens = Math.max(0, Number(settings.usage.estimatedTokens) || 0);
     return settings;
 }
 
@@ -102,6 +106,8 @@ async function generateWithConfiguredConnection(kind, prompt, systemPrompt) {
     const context = getContext();
     const settings = getSettings();
     const profileId = kind === 'boundary-assessment' ? settings.boundaryProfileId : settings.summaryProfileId;
+    if (kind === 'boundary-assessment' && settings.boundarySystemPrompt.trim()) systemPrompt = settings.boundarySystemPrompt;
+    if (kind !== 'boundary-assessment' && settings.summarySystemPrompt.trim()) systemPrompt = settings.summarySystemPrompt;
     const ticket = reserveGenerationBudget(kind, prompt, systemPrompt);
     try {
         let result;
@@ -280,7 +286,8 @@ function getScenarioHints() {
     }
     const worldNames = context.getWorldInfoNames?.() ?? [];
     if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
-    return hints.filter(Boolean).join('\n').slice(0, 2400);
+    return hints.filter(Boolean).join('
+').slice(0, 2400);
 }
 
 function shouldRunAssessment(localResult, settings) {
@@ -648,7 +655,7 @@ function renderPanel() {
             const latest = getState();
             const target = latest.chapters.find(item => item.id === chapter.id);
             if (target) { target.summary = ''; target.summaryStale = false; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
-        });
+        }, chapter.status === ARCHIVED);
         if (chapter.status === ARCHIVED) {
             addAction(chapterActions, 'Regenerate summary', () => regenerateArchivedChapter(chapter.id));
             const previous = state.chapters[state.chapters.indexOf(chapter) - 1];
@@ -723,8 +730,10 @@ function renderPanel() {
             addAction(sceneActions, 'Reassign scene', async () => {
                 const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
                 if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
-                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\n');
-                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:\n${choices}`, '1');
+                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('
+');
+                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:
+${choices}`, '1');
                 if (answer === null || answer === undefined) return;
                 const selected = candidates[Number.parseInt(answer, 10) - 1];
                 if (!selected) throw new Error('Choose a valid destination number.');
@@ -762,6 +771,8 @@ async function mountPanel() {
         const summaryProfile = root?.querySelector('[data-setting="summaryProfileId"]');
         const boundaryProfile = root?.querySelector('[data-setting="boundaryProfileId"]');
         const profileOptions = getSupportedConnectionProfiles();
+        const profileStatus = root?.querySelector('[data-profile-status]');
+        if (profileStatus) profileStatus.textContent = profileOptions.length ? `${profileOptions.length} supported SillyTavern connection profile(s) available. Credentials stay in SillyTavern.` : 'Connection Manager profiles unavailable; using the active SillyTavern connection.';
         for (const select of [summaryProfile, boundaryProfile]) {
             if (!select) continue;
             select.replaceChildren(new Option('Use current SillyTavern connection', ''));
@@ -778,6 +789,10 @@ async function mountPanel() {
         root?.querySelector('[data-action="test-summary-connection"]')?.addEventListener('click', () => testConnectionProfile('summary').catch(error => notify(`Summary connection failed: ${error.message}`, 'error')));
         root?.querySelector('[data-action="test-boundary-connection"]')?.addEventListener('click', () => testConnectionProfile('boundary-assessment').catch(error => notify(`Boundary connection failed: ${error.message}`, 'error')));
 
+        for (const [key, field] of [['summarySystemPrompt', 'summarySystemPrompt'], ['boundarySystemPrompt', 'boundarySystemPrompt']]) {
+            const area = root?.querySelector(`[data-setting="${field}"]`);
+            if (area) { area.value = getSettings()[key] || ''; area.addEventListener('change', () => { getSettings()[key] = area.value; context.saveSettingsDebounced(); }); }
+        }
         const requestLimit = root?.querySelector('[data-setting="dailyRequestLimit"]');
         if (requestLimit) { requestLimit.value = String(getSettings().dailyRequestLimit); requestLimit.addEventListener('change', () => { getSettings().dailyRequestLimit = Math.max(0, Number.parseInt(requestLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
         const tokenLimit = root?.querySelector('[data-setting="dailyTokenLimit"]');
@@ -879,6 +894,7 @@ function installRuntime() {
             getChatToken: currentChatToken,
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
             generate: generateWithConfiguredConnection,
+            getSystemPrompt: (kind, fallback) => { const s = getSettings(); return kind === 'boundary-assessment' ? (s.boundarySystemPrompt || fallback) : (s.summarySystemPrompt || fallback); },
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
