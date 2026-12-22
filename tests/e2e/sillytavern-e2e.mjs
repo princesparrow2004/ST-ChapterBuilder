@@ -80,12 +80,13 @@ try {
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
         const summaryDialog = document.querySelector('.cb-summary-dialog');
         const summaryTextarea = summaryDialog?.querySelector('textarea');
         if (summaryTextarea) {
             summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
             summaryDialog.querySelector('button[type="submit"]')?.click();
-            await new Promise(resolve => setTimeout(resolve, 0));
+            await new Promise(resolve => setTimeout(resolve, 20));
         }
         const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
 
