@@ -90,6 +90,36 @@ test('unarchived active messages remain unchanged', () => {
     assert.deepEqual(output, chat);
 });
 
+test('fingerprint recovery restores a missing extra anchor only on a unique transcript match', () => {
+    const chat = fixtureChat(['unique recovery candidate']);
+    chat[0].extra.chapterBuilderAnchor = 'newly-generated-id';
+    const fingerprint = fingerprintMessage(chat[0]);
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    scene.messageAnchors.push({ id: 'previous-anchor-id', fingerprint });
+    chapter.messageAnchors.push({ id: 'previous-anchor-id', fingerprint });
+    const result = reconcileState(state, chat);
+    assert.equal(chat[0].extra.chapterBuilderAnchor, 'previous-anchor-id');
+    assert.equal(result.state.scenes[0].messageAnchors[0].id, 'previous-anchor-id');
+    assert.equal(result.changed, true);
+});
+
+test('ambiguous fingerprint recovery does not guess between identical transcript messages', () => {
+    const chat = fixtureChat(['same', 'same']);
+    chat[0].send_date = 'same-date';
+    chat[1].send_date = 'same-date';
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `generated-${++i}`; })());
+    const fingerprint = fingerprintMessage(chat[0]);
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    scene.messageAnchors.push({ id: 'lost-anchor', fingerprint });
+    chapter.messageAnchors.push({ id: 'lost-anchor', fingerprint });
+    const result = reconcileState(state, chat);
+    assert.equal(result.state.scenes[0].messageAnchors.length, 0);
+});
+
 test('reconciliation drops stale branch/deletion anchors without storing raw text', () => {
     const chat = fixtureChat(['kept', 'removed']);
     ensureMessageAnchors(chat, (() => { let i = 0; return () => `m-${++i}`; })());
