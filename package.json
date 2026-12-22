@@ -6,7 +6,7 @@
   "description": "Scene and chapter organization for SillyTavern with archived-summary context replacement.",
   "scripts": {
     "test": "node --test",
-    "check": "node --check index.js && node --check src/core.js && node --check src/queue.js && node --check src/summarizer.js && node --check src/scenario.js && node --check tests/manual-controls.test.js"
+    "check": "node --check index.js && node --check src/core.js && node --check src/queue.js && node --check src/summarizer.js && node --check src/scenario.js && node --check tests/manual-controls.test.js && node --check tests/boundary-forwarding.test.js"
   },
   "engines": {
     "node": ">=20"
