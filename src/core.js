@@ -373,13 +373,13 @@ export function parseSummaryOutput(output) {
         const result = { title: title.trim(), summary };
         for (const field of arrayFields) {
             if (parsed[field] !== undefined && (!Array.isArray(parsed[field]) || parsed[field].some(value => typeof value !== 'string'))) {
-                throw new Error(\`Summary field "\${field}" must be an array of strings.\`);
+                throw new Error('Summary field "' + field + '" must be an array of strings.');
             }
             result[field] = (parsed[field] ?? []).map(value => value.trim()).filter(Boolean);
         }
         for (const field of ['location', 'storyTime']) {
             if (parsed[field] !== undefined && typeof parsed[field] !== 'string') {
-                throw new Error(\`Summary field "\${field}" must be a string.\`);
+                throw new Error('Summary field "' + field + '" must be a string.');
             }
             result[field] = (parsed[field] ?? '').trim();
         }
