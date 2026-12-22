@@ -329,10 +329,9 @@ async function reconcileCurrentChat() {
     await setState(state);
     if (anchorResult.changed) scheduleAnchorSave();
 
-    const changedAnchors = new Set(reconciled.changedAnchorIds ?? []);
-    if (changedAnchors.size) {
-        for (const chapter of state.chapters.filter(x => x.status === ARCHIVED)) {
-            if (chapter.messageAnchors.some(ref => changedAnchors.has(typeof ref === 'string' ? ref : ref.id))) {
+    const changedChapters = new Set(reconciled.changedChapterIds ?? []);
+    if (changedChapters.size) {
+        for (const chapter of state.chapters.filter(x => x.status === ARCHIVED && changedChapters.has(x.id))) {
                 runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
                     console.warn('[ChapterBuilder] Archived chapter refresh failed; previous summary retained.', error);
                 });
@@ -376,6 +375,16 @@ function renderPanel() {
         const summary = document.createElement('p');
         summary.textContent = chapter.summary || 'No chapter summary yet.';
         item.append(heading, summary);
+        if (chapter.status === 'closing') {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'menu_button';
+            retry.textContent = 'Retry archive';
+            retry.addEventListener('click', () => {
+                runtime.summarizer.summarizeChapter(chapter.id).then(() => renderPanel()).catch(error => notify(error.message, 'error'));
+            });
+            item.append(retry);
+        }
         if (chapter.status === ARCHIVED) {
             const regenerate = document.createElement('button');
             regenerate.type = 'button';
