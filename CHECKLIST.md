@@ -7,7 +7,7 @@
 ## Build Milestones / Implementation Order
 
 - [ ] **Milestone 1 — Technical foundation:** Verify SillyTavern APIs/hooks; design immutable message anchors; implement manual scene/chapter creation; prove AI-context exclusion with a live SillyTavern check; implement safe, chat-scoped persistence.
-- [ ] **Milestone 2 — Story organization:** Implement scene/chapter summary generation and validation; conservative automatic scene detection; chapter rollups; and reopen, split, merge, and reorganize flows.
+- [ ] **Milestone 2 — Story organization:** Implement scene/chapter summary generation and validation; automatic per-message scene assessment using a cost-aware strategy; chapter rollups and explicit chapter lifecycle states; and reopen, split, merge, and reorganize flows.
 - [ ] **Milestone 3 — Reliability and UX:** Polish UI; support mobile/narrow screens; harden concurrency, cancellation, and stale-result handling; cover branch/edit/swipe/delete edge cases; complete live desktop and Android testing.
 - [ ] **Milestone 4 — Full compatibility:** Implement and verify full Scenario Importer / Exporter compatibility, including Master PNG/JSON v2, normalized JSON, characters, lorebooks, world information, assets, ICA/portrait ZIPs, round-trip preservation, and sanitized real-world fixtures.
 - [ ] Do not skip, silently narrow, or mark a milestone complete without its listed tests and evidence.
@@ -16,9 +16,10 @@
 ## 1. Product requirements
 
 - [ ] Define the extension's supported SillyTavern versions and installation layout.
-- [ ] Keep the original conversation transcript intact and visible to the user.
-- [ ] Exclude archived/completed chapter messages from every applicable AI context path.
-- [ ] Preserve continuity by supplying scene/chapter summaries and the active chapter's messages.
+- [ ] Keep every original conversation message intact and visible in the user's SillyTavern chat; archiving must never hide it from the user.
+- [ ] Exclude every original message belonging to an archived chapter from the AI context; do not send archived originals alongside their summaries.
+- [ ] Replace archived chapter messages in AI context with their compact chapter summary (built from scene summaries); keep active/open chapter messages in context normally.
+- [ ] Treat scene summaries as the detailed, editable source records and the chapter summary as the canonical compact context replacement, avoiding duplicate injection of both a chapter rollup and all its scene summaries unless explicitly needed.
 - [ ] Keep scene/chapter organization separate from the underlying chat message data.
 - [ ] Provide user controls to inspect, correct, reopen, and reorganize scenes and chapters.
 - [ ] Keep the extension independent of Nexus Memory and other memory extensions.
@@ -28,11 +29,13 @@
 - [ ] Identify scene-boundary signals: location changes, time jumps, participant changes, explicit scene breaks, and meaningful narrative transitions.
 - [ ] Use recent conversational context to distinguish a genuine scene transition from an ordinary action or character movement.
 - [ ] Detect a likely boundary automatically without requiring the user to close every scene manually.
-- [ ] Use a conservative, cost-aware detection policy: lightweight local/pre-check signals first, configurable thresholds and cooldowns, and confirmation or user policy before any expensive model call.
-- [ ] Do not issue an additional LLM request on every message by default; make detection cadence, trigger conditions, and automatic/manual policy configurable.
+- [ ] Assess every newly added or changed message for possible scene-boundary evidence; this per-message assessment must not require an LLM call if a cheaper local check is sufficient.
+- [ ] Use an adaptive, cost-aware strategy: cheap local signals on every message, then invoke the configured LLM when evidence, uncertainty, or a scheduled check justifies it; support batching/debouncing, caching, cooldowns, and a configurable per-chat cost/usage budget.
+- [ ] Permit users to enable LLM assessment on every message when their chosen model, connection, latency, and usage budget make it reasonable; never make this an unconditional expensive default.
+- [ ] Keep automatic detection enabled as the normal intended workflow; manual-only detection may be offered as a user-selected policy, not imposed as a workaround for implementation cost.
 - [ ] Finalize the previous scene only when the boundary is sufficiently supported.
 - [ ] Avoid repeatedly creating duplicate scenes for the same transition.
-- [ ] Handle ambiguous boundaries conservatively; allow the user to confirm or correct them.
+- [ ] Handle ambiguous boundaries conservatively; allow configurable auto-accept thresholds and user confirmation/correction without requiring confirmation for every ordinary boundary.
 - [ ] Support manual scene creation, split, merge, rename, and reassignment.
 - [ ] Treat SillyTavern's `mesid` as a mutable zero-based array index, not a permanent message ID.
 - [ ] Use an immutable message-anchor strategy, such as a generated ID stored in `message.extra`, with fallback fingerprint validation when IDs are absent or cloned.
@@ -44,8 +47,8 @@
 
 ## 3. Scene summaries and metadata
 
-- [ ] Generate a concise summary when a scene is finalized.
-- [ ] Record present characters, distinguishing actual presence from characters merely mentioned.
+- [ ] Generate a concise, information-dense summary when a scene is finalized; this summary is a context-preservation record, not a reason to resend the original archived messages to the AI.
+- [ ] Record present characters, distinguishing actual presence from characters merely mentioned; track supported entrances, exits, and presence changes within the scene.
 - [ ] Record location and in-story time/date when supported by the conversation.
 - [ ] Capture important events, decisions, revelations, and unresolved developments.
 - [ ] Avoid inventing details; represent unknown or uncertain metadata as unknown/uncertain.
@@ -64,12 +67,16 @@
 
 - [ ] Group related scenes into chapters using narrative continuity and configurable/user-controlled boundaries.
 - [ ] Support automatic chapter progression without assuming every scene change starts a new chapter.
-- [ ] Generate a chapter summary from its constituent scene summaries.
-- [ ] Track chapter title, order, status, constituent scenes, and summary.
+- [ ] Generate a compact, information-dense chapter summary from its constituent scene summaries; preserve important facts, character relationships/presence, events, unresolved threads, and current state needed for future RP.
+- [ ] Track chapter title, chronological order, lifecycle status, constituent scenes, source message anchors, and summary.
+- [ ] Define and persist explicit lifecycle states: `active` (currently receiving messages), `closing` (summary/membership being prepared and validated), `archived` (original messages excluded from AI context and replaced by the chapter summary), and `reopening` (context restoration/reconciliation in progress).
+- [ ] Make state transitions atomic or recoverable; never report a chapter as `archived` before its summary is valid, its source membership is saved, and context exclusion is verified.
+- [ ] If closing fails, retain the last valid data and keep original messages in AI context until a safe archive transition can complete; show the failure and allow retry.
 - [ ] Support manual chapter close, reopen, split, merge, rename, and scene reassignment.
-- [ ] Define what happens to the active scene when a chapter is closed.
-- [ ] Prevent a chapter from being archived until its summary and message membership are safely saved.
-- [ ] Rebuild or update chapter summaries when scenes are edited or reorganized.
+- [ ] Define what happens to the active scene when a chapter is closed; it must be assigned consistently to an active/new chapter or explicitly included in the chapter being closed.
+- [ ] Reopening an archived chapter must restore that chapter's original messages to AI context and remove/suppress its replacement summary to avoid duplicate context.
+- [ ] Reopening a historical chapter must preserve chronological order and must not silently reopen or reassign later chapters; mark downstream summaries that depend on changed material as stale and refresh affected rollups in order.
+- [ ] Rebuild or update chapter summaries when scenes are edited or reorganized; refresh dependent chapter summaries when their source continuity changes.
 - [ ] Validate chapter rollup output with the same malformed-output, missing-field, type, and reasoning-tag safeguards used for scene summaries.
 - [ ] Make chapter-summary triggers and model/connection policy configurable; run rollups in the non-blocking background queue.
 - [ ] Ensure failed or interrupted rollups do not mark a chapter complete or replace its last valid summary.
@@ -77,13 +84,15 @@
 ## 5. AI context management — critical
 
 - [ ] Identify and document SillyTavern's actual prompt/context construction hooks before implementation.
-- [ ] Exclude completed chapter messages from the AI context while keeping those messages visible in the normal user transcript.
-- [ ] Supply relevant completed-scene/chapter summaries to preserve continuity.
-- [ ] Include the active chapter's messages according to the configured context policy.
+- [ ] Keep all original messages visible in the normal user transcript, but exclude every original message belonging to an archived chapter from every AI-bound context path.
+- [ ] Supply the archived chapter's compact summary as its replacement in AI context; do not include both the archived original messages and their summary.
+- [ ] Include active and non-archived chapter messages according to the configured context policy.
+- [ ] Ensure scene summaries feed chapter rollups; avoid injecting redundant scene summaries when the chapter summary already covers them, unless a deliberate retrieval policy selects a specific scene summary.
 - [ ] Verify exclusion across normal generation, regeneration, swipe, continue, group chat, impersonation/other supported generation paths, and extensions that alter prompts.
 - [ ] Ensure archived messages cannot leak back into context through alternate message arrays, prompt caches, summaries, or fallback paths.
 - [ ] Avoid deleting, rewriting, or visually hiding original transcript messages as a method of context exclusion.
-- [ ] Make context changes reversible when a chapter is reopened.
+- [ ] Make context changes reversible when a chapter is reopened; restore its original messages and remove its summary replacement as one consistent transition.
+- [ ] Enforce the invariant: for any chapter, AI context contains either its original messages (not archived/reopened) or its archived summary (archived), never both and never neither unless a clearly reported safe-transition failure prevents generation.
 - [ ] Handle edits to archived messages by updating their summaries and context representation safely.
 - [ ] Fail safely: if context filtering cannot be applied or verified, do not silently claim archived messages are excluded.
 - [ ] Prevent self-interception and recursion: internal scene-detection or summarization requests must be explicitly identified and must not have their target messages stripped by ChapterBuilder's own `generate_interceptor` or context filter.
@@ -108,6 +117,7 @@
 - [ ] Handle interrupted writes, malformed data, missing messages, duplicate records, and schema upgrades.
 - [ ] Never overwrite or discard unrelated chat metadata.
 - [ ] Provide a recoverable backup/export of the extension's scene/chapter data.
+- [ ] Persist chapter lifecycle state and transition/recovery information so interrupted `closing` or `reopening` operations can be reconciled safely after reload.
 - [ ] Ensure disabling or uninstalling the extension does not delete original chat messages.
 - [ ] Prevent stale asynchronous jobs from writing to a different chat or overwriting newer state after chat switches, branch changes, edits, or deletions.
 - [ ] Version the extension's persisted schema and test forward migration, recovery, and invalid-record handling.
@@ -152,7 +162,8 @@
 - [ ] Escape user/import-derived text before rendering HTML.
 - [ ] Validate imported structures, URLs, asset paths, and archive contents.
 - [ ] Set defensible archive size, entry-count, image-dimension, and processing limits.
-- [ ] Avoid rescanning or resummarizing unchanged message ranges.
+- [ ] Avoid rescanning or resummarizing unchanged message ranges; cache detection inputs/results against stable message anchors and invalidate only affected ranges.
+- [ ] Keep per-message detection lightweight; measure model-call frequency, latency, and token/cost usage, and enforce configurable budgets without disabling automatic detection unexpectedly.
 - [ ] Prevent concurrent summary jobs from committing stale results after chat switches or message edits.
 - [ ] Provide cancellation and cleanup for pending work when changing chats or disabling the extension.
 - [ ] Ensure internal-call guards, abort controllers, timers, and event listeners are released on success, error, cancellation, chat switch, and extension teardown.
@@ -166,8 +177,12 @@
 - [ ] Test immutable anchor validation when `mesid` indexes shift.
 - [ ] Test Message 0 greeting and greeting-swipes anchoring and mapping.
 - [ ] Test branch/checkpoint/“New chat from here” behavior, including cloned metadata and prevention of cross-chat anchor collisions or stale mappings.
-- [ ] Test that archived messages remain visible to the user.
-- [ ] Test that archived messages are absent from the actual payload sent to the AI.
+- [ ] Test that archived original messages remain visible to the user in the transcript.
+- [ ] Test that archived original messages are absent from the actual payload sent to the AI and that their compact chapter summary is present instead.
+- [ ] Test the no-duplication invariant: archived original messages and their replacement summary are never both sent to the AI.
+- [ ] Test every chapter lifecycle transition (`active` → `closing` → `archived` and `archived` → `reopening` → `active/open`) including failures and reload recovery.
+- [ ] Test reopening an earlier chapter while later chapters exist, including downstream summary invalidation and chronological context ordering.
+- [ ] Test per-message local detection, adaptive LLM escalation, optional every-message LLM assessment, batching/cache behavior, and configured cost/usage limits.
 - [ ] Test internal summary/detection calls for self-interception, message stripping, and recursive-trigger prevention.
 - [ ] Test World Info/Lorebook scan ordering and the configured scan behavior of injected summaries.
 - [ ] Test and document `dryRun`, token counter, and prompt-preview behavior against actual generation.
