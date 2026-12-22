@@ -184,6 +184,8 @@ function getScenarioHints() {
             console.debug('[ChapterBuilder] Character scenario metadata could not be normalized.', error);
         }
     }
+    const worldNames = context.getWorldInfoNames?.() ?? [];
+    if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
     return hints.filter(Boolean).join('\n').slice(0, 2400);
 }
 
