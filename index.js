@@ -509,7 +509,7 @@ function renderPanel() {
                 const next = splitSceneAtAnchor(getState(), scene.id, typeof firstAnchor === 'string' ? firstAnchor : firstAnchor.id);
                 await persistManualChanges(getState(), { refreshScenes: [scene.id, next.id], refreshChapters: [chapter.id] });
             });
-            if (sceneIndex > 0) {
+            if (sceneIndex > 0 && chapter.status !== 'closing') {
                 addAction(sceneActions, 'Merge with previous scene', async () => {
                     const previousSceneId = chapter.sceneIds[sceneIndex - 1];
                     const merged = mergeScenes(getState(), scene.id, previousSceneId);
