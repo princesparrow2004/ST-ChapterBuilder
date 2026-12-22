@@ -292,6 +292,12 @@ async function handleNewMessage() {
         }
     }
     if (!isCurrentChat(token)) return;
+    if (settings.automaticDetection && settings.confirmBoundaries && boundary.scene && typeof globalThis.confirm === 'function') {
+        const kind = boundary.chapter ? 'chapter' : 'scene';
+        if (!globalThis.confirm(`ChapterBuilder detected a new ${kind}. Start it here?`)) {
+            boundary = { scene: false, chapter: false, reason: 'user declined boundary', confidence: 0 };
+        }
+    }
 
     const activeScene = state.scenes.find(x => x.id === state.activeSceneId && x.status === 'active');
     if (settings.automaticDetection && boundary.chapter && activeScene?.messageAnchors.length) {
@@ -476,6 +482,23 @@ async function mountPanel() {
             automatic.checked = getSettings().automaticDetection;
             automatic.addEventListener('change', () => {
                 getSettings().automaticDetection = automatic.checked;
+                context.saveSettingsDebounced();
+            });
+        }
+        const confirmBoundaries = root?.querySelector('[data-setting="confirmBoundaries"]');
+        if (confirmBoundaries) {
+            confirmBoundaries.checked = getSettings().confirmBoundaries;
+            confirmBoundaries.addEventListener('change', () => {
+                getSettings().confirmBoundaries = confirmBoundaries.checked;
+                context.saveSettingsDebounced();
+            });
+        }
+        const budget = root?.querySelector('[data-setting="maxAssessmentsPerHour"]');
+        if (budget) {
+            budget.value = String(getSettings().maxAssessmentsPerHour);
+            budget.addEventListener('change', () => {
+                getSettings().maxAssessmentsPerHour = Math.max(0, Math.min(60, Number.parseInt(budget.value, 10) || 0));
+                budget.value = String(getSettings().maxAssessmentsPerHour);
                 context.saveSettingsDebounced();
             });
         }
