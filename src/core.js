@@ -232,6 +232,13 @@ export function createScene(state, chapter, title = '') {
         status: ACTIVE,
         messageAnchors: [],
         summary: '',
+        charactersPresent: [],
+        charactersMentioned: [],
+        presenceChanges: [],
+        location: '',
+        storyTime: '',
+        events: [],
+        unresolvedThreads: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
