@@ -173,6 +173,7 @@ export function createSummarizer({
             const expectedChapterAnchors = anchors.map(ref => resolveStoredAnchor(ref)?.id);
             if (JSON.stringify(currentChapterAnchors) !== JSON.stringify(expectedChapterAnchors)) throw new Error('Chapter source membership changed during summary generation; the previous summary was retained.');
             target.summary = result.summary;
+            target.summaryStale = false;
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();

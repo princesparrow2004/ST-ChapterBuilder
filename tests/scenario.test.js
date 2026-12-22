@@ -148,3 +148,15 @@ test('ICA-only portrait manifest v1 is accepted but unsafe and duplicate paths a
         files: ['same.json', 'same.json'],
     }), /Duplicate/);
 });
+
+
+test('lorebook trigger keywords are retained without an extension-imposed count limit', () => {
+    const keys = Array.from({ length: 500 }, (_, index) => `trigger-${index}`);
+    const result = extractScenarioContext({
+        character_book: {
+            entries: [{ comment: 'Large keyword entry', category: 'lore', keys, content: 'Keyword coverage fixture.' }],
+        },
+    });
+    assert.equal(result.loreEntries[0].keys.length, 500);
+    assert.equal(result.loreEntries[0].keys[499], 'trigger-499');
+});

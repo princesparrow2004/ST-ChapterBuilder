@@ -3,6 +3,8 @@ name: SillyTavern Browser E2E
 on:
   push:
     branches: ["codex/**"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

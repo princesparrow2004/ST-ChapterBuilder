@@ -14,7 +14,9 @@ An independent SillyTavern extension that organizes a chat transcript into scene
 - The prior valid summary remains in context until a regenerated summary validates and commits.
 - Prompt interceptor replaces archived originals in the ephemeral prompt chat array; original transcript messages are not deleted or hidden.
 - A scoped internal-call guard prevents ChapterBuilder's own analysis requests from being intercepted recursively.
-- Manual controls for starting scenes/chapters, archiving, and regenerating archived summaries.
+- Manual controls for starting scenes/chapters, archiving, regenerating/editing summaries, renaming, splitting, merging, and reassigning scenes/chapters.
+- Chapter-summary World Info / Lorebook scanning has a dedicated on/off setting; SillyTavern's trigger-keyword matching remains native and unrestricted.
+- ICA execution is deliberately disabled: ChapterBuilder does not render avatars, process portraits, inject avatar markup, or register ICA listeners. ICA/package metadata and assets are preserved/validated only; standalone NexusMemory ICA remains responsible for avatar processing.
 
 ## Install
 
