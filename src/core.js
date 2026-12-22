@@ -448,7 +448,7 @@ export function buildContextChat(chat, state, assistantName = 'Assistant') {
                 is_system: false,
                 mes: summaryText,
                 original_mes: summaryText,
-                extra: { chapterBuilderInjectedSummary: chapter.id, scan: false },
+                extra: { chapterBuilderInjectedSummary: chapter.id, scan: true },
             });
         }
         if (i === chat.length) break;
