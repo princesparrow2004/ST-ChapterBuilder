@@ -448,6 +448,7 @@ export function buildContextChat(chat, state, assistantName = 'Assistant') {
                 is_system: false,
                 mes: summaryText,
                 original_mes: summaryText,
+                index: chat[i]?.index ?? i,
                 extra: { chapterBuilderInjectedSummary: chapter.id, scan: true },
             });
         }
