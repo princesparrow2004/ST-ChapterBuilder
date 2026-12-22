@@ -6,6 +6,7 @@
         </div>
         <div class="inline-drawer-content">
             <div class="cb-toolbar">
+                <button type="button" class="menu_button" data-action="scan-now">Scan now</button>
                 <button type="button" class="menu_button" data-action="new-scene">New scene</button>
                 <button type="button" class="menu_button" data-action="new-chapter">Close &amp; start chapter</button>
                 <button type="button" class="menu_button" data-action="close-chapter">Archive current chapter</button>
@@ -34,6 +35,32 @@
                     <option value="local-only">Local signals only</option>
                 </select>
             </label>
+            <section class="cb-config-section">
+                <h4>API connections</h4>
+                <label class="cb-setting"><span>Summary connection profile</span><select data-setting="summaryProfileId"></select></label>
+                <button type="button" class="menu_button" data-action="test-summary-connection">Test summary connection</button>
+                <label class="cb-setting"><span>Boundary detection profile</span><select data-setting="boundaryProfileId"></select></label>
+                <button type="button" class="menu_button" data-action="test-boundary-connection">Test boundary connection</button>
+                <p class="cb-footnote" data-profile-status>Loading supported connection profiles…</p>
+                <p class="cb-footnote">Profiles are read from SillyTavern Connection Manager. Credentials remain managed by SillyTavern. Select the current connection to use its active API.</p>
+            </section>
+            <section class="cb-config-section">
+                <h4>Prompt templates</h4>
+                <label class="cb-setting"><span>Summary system prompt (blank uses built-in default)</span></label>
+                <textarea rows="5" data-setting="summarySystemPrompt" placeholder="Built-in continuity editor prompt"></textarea>
+                <label class="cb-setting"><span>Boundary assessment system prompt (blank uses built-in default)</span></label>
+                <textarea rows="4" data-setting="boundarySystemPrompt" placeholder="Built-in conservative boundary classifier prompt"></textarea>
+            </section>
+            <section class="cb-config-section">
+                <h4>Daily usage limits</h4>
+                <label class="cb-setting"><span>Maximum LLM requests per day (0 = unlimited)</span><input type="number" min="0" max="10000" step="1" data-setting="dailyRequestLimit" /></label>
+                <label class="cb-setting"><span>Estimated tokens per day (0 = unlimited)</span><input type="number" min="0" max="5000000" step="1000" data-setting="dailyTokenLimit" /></label>
+                <label class="cb-setting"><span>Daily cost cap in INR (0 = unlimited)</span><input type="number" min="0" step="0.01" data-setting="dailyCostLimit" /></label>
+                <label class="cb-setting"><span>Input price per 1M tokens (INR)</span><input type="number" min="0" step="0.01" data-setting="inputCostPerMillion" /></label>
+                <label class="cb-setting"><span>Output price per 1M tokens (INR)</span><input type="number" min="0" step="0.01" data-setting="outputCostPerMillion" /></label>
+                <p class="cb-meta" data-usage-status>Today: 0 requests · ~0 tokens</p>
+                <p class="cb-footnote">Limits apply to ChapterBuilder LLM work. Token counts are estimates until provider-reported usage is available.</p>
+            </section>
             <div class="cb-meta">
                 <span data-status>Loading chat…</span>
                 <span data-queue-status></span>

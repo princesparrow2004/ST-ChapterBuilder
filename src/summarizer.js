@@ -10,6 +10,10 @@ export function createSummarizer({
     getChatToken = () => null,
     isCurrentChat = () => true,
     onStatus = () => {},
+    onBeforeRequest = () => null,
+    onAfterRequest = () => {},
+    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),
+    getSystemPrompt = (kind, fallback) => fallback,
 }) {
     let internalCallDepth = 0;
 
@@ -26,10 +30,23 @@ export function createSummarizer({
         return internalCallDepth > 0;
     }
 
+
+    async function runGeneration(kind, prompt, systemPrompt) {
+        systemPrompt = getSystemPrompt(kind, systemPrompt);
+        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
+        try {
+            const result = await generate(kind, prompt, systemPrompt);
+            onAfterRequest(ticket, result);
+            return result;
+        } catch (error) {
+            onAfterRequest(ticket, null);
+            throw error;
+        }
+    }
     async function generateSummary(prompt, chatToken, systemPrompt = SYSTEM_PROMPT) {
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before the internal summary call.');
-            const result = await getContext().generateRaw({ systemPrompt, prompt });
+            const result = await runGeneration('summary', prompt, systemPrompt);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while the internal summary call was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             return parseSummaryOutput(text);
@@ -63,7 +80,7 @@ export function createSummarizer({
             if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
             const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\n\n');
             const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`;
-            const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
+            const result = await runGeneration('summary', prompt, SYSTEM_PROMPT);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
             const latestMessages = new Map(getContext().chat.map(message => [message?.extra?.chapterBuilderAnchor, message]));
             for (const snapshot of snapshots) {
@@ -104,7 +121,7 @@ export function createSummarizer({
         }, { key: `scene:${sceneId}` });
     }
 
-    async function summarizeChapter(chapterId, { archivedRegeneration = false } = {}) {
+    async function summarizeChapter(chapterId, { archivedRegeneration = false, allowActive = false } = {}) {
         const chatToken = getChatToken();
         return queue.enqueue(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before chapter summary work began.');
@@ -112,7 +129,8 @@ export function createSummarizer({
             let chapter = state.chapters.find(x => x.id === chapterId);
             if (!chapter) throw new Error('Chapter not found.');
             if (archivedRegeneration && chapter.status !== ARCHIVED) throw new Error('Only archived chapters can be regenerated.');
-            if (!archivedRegeneration && chapter.status !== CLOSING) throw new Error('Chapter must be closing before its first archive.');
+            if (!archivedRegeneration && !allowActive && chapter.status !== CLOSING) throw new Error('Chapter must be closing before its first archive.');
+            if (allowActive && chapter.status !== 'active') throw new Error('Manual summary generation without archiving is only available for the active chapter.');
             const anchors = [...chapter.messageAnchors];
             if (!anchors.length) throw new Error('The chapter has no source message anchors.');
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-start' : 'chapter-summary-start', id: chapterId });
@@ -168,7 +186,8 @@ export function createSummarizer({
             const target = latest.chapters.find(x => x.id === chapterId);
             if (!target) return null;
             if (archivedRegeneration && target.status !== ARCHIVED) throw new Error('Chapter state changed during regeneration.');
-            if (!archivedRegeneration && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
+            if (!archivedRegeneration && !allowActive && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
+            if (allowActive && target.status !== 'active') throw new Error('Active chapter state changed before summary commit.');
             const currentChapterAnchors = target.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id);
             const expectedChapterAnchors = anchors.map(ref => resolveStoredAnchor(ref)?.id);
             if (JSON.stringify(currentChapterAnchors) !== JSON.stringify(expectedChapterAnchors)) throw new Error('Chapter source membership changed during summary generation; the previous summary was retained.');
@@ -177,7 +196,7 @@ export function createSummarizer({
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();
-            if (!archivedRegeneration) target.status = ARCHIVED;
+            if (!archivedRegeneration && !allowActive) target.status = ARCHIVED;
             await setState(latest);
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-complete' : 'chapter-archived', id: chapterId });
             return result;
@@ -198,10 +217,8 @@ export function createSummarizer({
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
             ].join('\n\n');
-            const result = await getContext().generateRaw({
-                systemPrompt: 'You are a conservative narrative continuity classifier.',
-                prompt,
-            });
+            const systemPrompt = 'You are a conservative narrative continuity classifier.';
+            const result = await runGeneration('boundary-assessment', prompt, systemPrompt);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed during boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             const clean = String(raw)

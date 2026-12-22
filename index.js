@@ -15,7 +15,7 @@ import {
     normalizeState,
     reconcileState,
     closeScene,
-    renameChapter, renameScene, editChapterSummary, editSceneSummary,
+    renameChapter, renameScene, editChapterSummary, editSceneSummary, deleteChapterSummary, deleteSceneSummary,
     reassignScene, splitSceneAtAnchor, mergeScenes, splitChapterBeforeScene, mergeChapters,
 } from './src/core.js';
 import { SerialQueue } from './src/queue.js';
@@ -30,6 +30,16 @@ const DEFAULT_SETTINGS = Object.freeze({
     maxAssessmentsPerHour: 8,
     confirmBoundaries: false,
     chapterSummaryScan: true,
+    summaryProfileId: '',
+    boundaryProfileId: '',
+    summarySystemPrompt: '',
+    boundarySystemPrompt: '',
+    dailyRequestLimit: 80,
+    dailyTokenLimit: 80000,
+    dailyCostLimit: 0,
+    inputCostPerMillion: 0,
+    outputCostPerMillion: 0,
+    usage: { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 },
 });
 const EXTENSION_FOLDER = 'third-party/ST-ChapterBuilder';
 
@@ -55,7 +65,106 @@ function getSettings() {
     }
     if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'adaptive';
     settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
+    settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
+    settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
+    settings.dailyCostLimit = Math.max(0, Number(settings.dailyCostLimit) || 0);
+    settings.inputCostPerMillion = Math.max(0, Number(settings.inputCostPerMillion) || 0);
+    settings.outputCostPerMillion = Math.max(0, Number(settings.outputCostPerMillion) || 0);
+    if (!settings.usage || settings.usage.day !== new Date().toISOString().slice(0, 10)) settings.usage = { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 };
+    settings.usage.requests = Math.max(0, Number(settings.usage.requests) || 0);
+    settings.usage.estimatedTokens = Math.max(0, Number(settings.usage.estimatedTokens) || 0);
+    settings.usage.estimatedCost = Math.max(0, Number(settings.usage.estimatedCost) || 0);
     return settings;
+}
+
+
+function reserveGenerationBudget(kind, prompt, systemPrompt = '') {
+    const settings = getSettings();
+    const usage = settings.usage;
+    const inputTokens = Math.max(1, Math.ceil((String(prompt ?? '').length + String(systemPrompt ?? '').length) / 4));
+    if (settings.dailyRequestLimit > 0 && usage.requests >= settings.dailyRequestLimit) {
+        throw new Error(`Daily ChapterBuilder request limit reached (${settings.dailyRequestLimit}). Increase the limit or wait for the daily reset.`);
+    }
+    const inputCost = inputTokens / 1000000 * settings.inputCostPerMillion;
+    if (settings.dailyCostLimit > 0 && usage.estimatedCost + inputCost > settings.dailyCostLimit) throw new Error(`Daily ChapterBuilder cost budget would be exceeded (₹${settings.dailyCostLimit}).`);
+    if (settings.dailyTokenLimit > 0 && usage.estimatedTokens + inputTokens > settings.dailyTokenLimit) {
+        throw new Error(`Daily ChapterBuilder token limit would be exceeded (${settings.dailyTokenLimit}).`);
+    }
+    usage.requests++;
+    usage.estimatedTokens += inputTokens;
+    usage.estimatedCost += inputCost;
+    usage.byKind ??= {};
+    usage.byKind[kind] = (usage.byKind[kind] ?? 0) + 1;
+    usage.lastOperation = kind;
+    usage.lastRequestAt = Date.now();
+    getContext().saveSettingsDebounced();
+    return { inputTokens, startedAt: Date.now(), kind };
+}
+function finishGenerationBudget(ticket, result) {
+    if (!ticket) return;
+    const settings = getSettings();
+    const output = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
+    const outputTokens = Math.max(0, Math.ceil(String(output).length / 4));
+    settings.usage.estimatedTokens += outputTokens;
+    settings.usage.estimatedCost += outputTokens / 1000000 * settings.outputCostPerMillion;
+    settings.usage.lastOutputTokens = outputTokens;
+    settings.usage.lastLatencyMs = Date.now() - ticket.startedAt;
+    getContext().saveSettingsDebounced();
+}
+
+
+async function generateWithConfiguredConnection(kind, prompt, systemPrompt) {
+    const context = getContext();
+    const settings = getSettings();
+    const profileId = kind === 'boundary-assessment' ? settings.boundaryProfileId : settings.summaryProfileId;
+    if (kind === 'boundary-assessment' && settings.boundarySystemPrompt.trim()) systemPrompt = settings.boundarySystemPrompt;
+    if (kind !== 'boundary-assessment' && settings.summarySystemPrompt.trim()) systemPrompt = settings.summarySystemPrompt;
+    const ticket = reserveGenerationBudget(kind, prompt, systemPrompt);
+    try {
+        let result;
+        if (profileId) {
+            const service = context.ConnectionManagerRequestService;
+            if (!service) throw new Error('This SillyTavern version does not expose ConnectionManagerRequestService.');
+            const profile = service.getProfile(profileId);
+            service.validateProfile(profile);
+            const response = await service.sendRequest(
+                profileId,
+                [{ role: 'system', content: String(systemPrompt ?? '') }, { role: 'user', content: String(prompt ?? '') }],
+                2048,
+                { stream: false, extractData: true, includePreset: true, includeInstruct: true },
+            );
+            result = { text: response?.content ?? response?.text ?? '' };
+            if (!result.text) throw new Error('The selected connection profile returned an empty response.');
+            if (!result.text.includes('CONNECTION_OK') && prompt === 'Reply with exactly: CONNECTION_OK') throw new Error('The selected connection profile returned an unexpected connection-test response.');
+        } else {
+            result = await context.generateRaw({ systemPrompt, prompt });
+        }
+        finishGenerationBudget(ticket, result);
+        return result;
+    } catch (error) {
+        finishGenerationBudget(ticket, null);
+        throw error;
+    }
+}
+function getSupportedConnectionProfiles() {
+    try {
+        const context = getContext();
+        if (context.extensionSettings?.disabledExtensions?.includes('connection-manager')) return [];
+        return context.ConnectionManagerRequestService?.getSupportedProfiles?.() ?? [];
+    } catch (error) {
+        console.warn('[ChapterBuilder] Could not list connection profiles.', error);
+        return [];
+    }
+}
+async function testConnectionProfile(kind) {
+    const settings = getSettings();
+    const profileId = kind === 'boundary-assessment' ? settings.boundaryProfileId : settings.summaryProfileId;
+    if (!profileId) {
+        await generateWithConfiguredConnection(kind, 'Reply with exactly: CONNECTION_OK', 'You are a connection test.');
+    } else {
+        await generateWithConfiguredConnection(kind, 'Reply with exactly: CONNECTION_OK', 'You are a connection test.');
+    }
+    notify(`${kind === 'boundary-assessment' ? 'Boundary' : 'Summary'} connection test succeeded.`, 'success');
 }
 
 function getState() {
@@ -384,6 +493,55 @@ async function reconcileCurrentChat() {
     renderPanel();
 }
 
+
+async function scanCurrentChat() {
+    const context = getContext();
+    if (!Array.isArray(context.chat) || !context.chat.length) throw new Error('There are no messages to scan in this chat.');
+    const token = currentChatToken();
+    const anchors = persistAnchorChanges();
+    const reconciled = reconcileState(getState(), context.chat);
+    const state = reconciled.state;
+    const assigned = new Set(state.scenes.flatMap(scene => scene.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id)));
+    let added = 0;
+    let suggestions = 0;
+    const chaptersToSummarize = [];
+    let previous = null;
+    for (const message of context.chat) {
+        if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
+        const id = message?.extra?.chapterBuilderAnchor;
+        const record = anchors.records.get(id);
+        if (id && !assigned.has(id) && record) {
+            const boundary = previous ? detectBoundary(message, previous) : { scene: false, chapter: false };
+            const active = state.scenes.find(scene => scene.id === state.activeSceneId && scene.status === 'active');
+            if (boundary.chapter && active?.messageAnchors.length) {
+                const closing = beginChapterClosing(state);
+                if (closing) {
+                    chaptersToSummarize.push(closing.id);
+                    const next = createChapter(state);
+                    createScene(state, next);
+                }
+            } else if (boundary.scene && active?.messageAnchors.length) {
+                closeScene(state);
+                const chapter = state.chapters.find(item => item.id === state.activeChapterId) ?? ensureActiveStructure(state).chapter;
+                createScene(state, chapter);
+            }
+            addMessageToActiveScene(state, record);
+            assigned.add(id);
+            added++;
+        } else if (id && previous && assigned.has(id)) {
+            const boundary = detectBoundary(message, previous);
+            if (boundary.scene || boundary.chapter) suggestions++;
+        }
+        previous = message;
+    }
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    if (anchors.changed) scheduleAnchorSave();
+    for (const chapterId of chaptersToSummarize) runtime.summarizer.summarizeChapter(chapterId).catch(error => notify('Manual scan found a chapter boundary, but its summary failed: ' + error.message, 'warning'));
+    renderPanel();
+    notify(`Manual scan complete: ${context.chat.length} messages checked, ${added} newly assigned, ${suggestions} existing boundary suggestions found. Existing scene assignments were preserved.`, 'success');
+}
+
 async function regenerateArchivedChapter(chapterId) {
     try {
         await runtime.summarizer.summarizeChapter(chapterId, { archivedRegeneration: true });
@@ -471,6 +629,9 @@ function renderPanel() {
     const list = root.querySelector('[data-chapter-list]');
     const status = root.querySelector('[data-status]');
     if (!list || !status) return;
+    const usage = getSettings().usage;
+    const usageLabel = root.querySelector('[data-usage-status]');
+    if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens · ₹${(usage.estimatedCost || 0).toFixed(4)} estimated`;
     status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'}`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
@@ -501,6 +662,17 @@ function renderPanel() {
             editChapterSummary(getState(), chapter.id, value);
             await persistManualChanges(getState());
         });
+        if (chapter.summary) addAction(chapterActions, 'Delete chapter summary', async () => {
+            if (!globalThis.confirm?.('Delete this chapter summary? Source messages and chapter metadata will remain untouched.')) return;
+            if (chapter.status === ARCHIVED) throw new Error('Cannot delete the only valid AI-context replacement for an archived chapter. Regenerate or replace it first.');
+            const latest = getState();
+            deleteChapterSummary(latest, chapter.id);
+            await setState(latest);
+            renderPanel();
+        }, chapter.status === ARCHIVED);
+        if (chapter.status === 'active' && chapter.messageAnchors.length) {
+            addAction(chapterActions, 'Generate chapter summary', () => runtime.summarizer.summarizeChapter(chapter.id, { allowActive: true }).then(() => { notify('Chapter summary generated.', 'success'); renderPanel(); }));
+        }
         if (chapter.status === ARCHIVED) {
             addAction(chapterActions, 'Regenerate summary', () => regenerateArchivedChapter(chapter.id));
             const previous = state.chapters[state.chapters.indexOf(chapter) - 1];
@@ -534,6 +706,7 @@ function renderPanel() {
             if (detailParts.length) sceneItem.append(sceneDetails);
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
+            if (scene.messageAnchors.length) addAction(sceneActions, scene.summary ? 'Regenerate scene summary' : 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
             addAction(sceneActions, 'Rename scene', async () => {
                 const value = globalThis.prompt?.('Scene title', scene.title);
                 if (value === null || value === undefined) return;
@@ -545,6 +718,12 @@ function renderPanel() {
                 if (value === null || value === undefined) return;
                 editSceneSummary(getState(), scene.id, value);
                 await persistManualChanges(getState());
+            });
+            if (scene.summary) addAction(sceneActions, 'Delete scene summary', async () => {
+                if (!globalThis.confirm?.('Delete this scene summary? Source messages and scene metadata will remain untouched.')) return;
+                const latest = getState();
+                deleteSceneSummary(latest, scene.id);
+                await persistManualChanges(latest);
             });
             if (scene.messageAnchors.length > 1 && chapter.status !== 'closing') addAction(sceneActions, 'Split scene', async () => {
                 const answer = globalThis.prompt?.(`Start the new scene at message number 2–${scene.messageAnchors.length} (within this scene)`, '2');
@@ -570,7 +749,8 @@ function renderPanel() {
                 const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
                 if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
                 const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\n');
-                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:\n${choices}`, '1');
+                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:
+${choices}`, '1');
                 if (answer === null || answer === undefined) return;
                 const selected = candidates[Number.parseInt(answer, 10) - 1];
                 if (!selected) throw new Error('Choose a valid destination number.');
@@ -594,6 +774,7 @@ async function mountPanel() {
         const html = await context.renderExtensionTemplateAsync(EXTENSION_FOLDER, 'settings');
         container.insertAdjacentHTML('beforeend', html);
         const root = document.getElementById('chapterbuilder-panel');
+        root?.querySelector('[data-action="scan-now"]')?.addEventListener('click', () => scanCurrentChat().catch(error => notify(error.message, 'error')));
         root?.querySelector('[data-action="new-scene"]')?.addEventListener('click', () => {
             createNextScene().catch(error => notify(error.message, 'error'));
         });
@@ -603,6 +784,40 @@ async function mountPanel() {
         root?.querySelector('[data-action="close-chapter"]')?.addEventListener('click', () => {
             closeCurrentChapter().then(() => renderPanel()).catch(() => {});
         });
+
+        const summaryProfile = root?.querySelector('[data-setting="summaryProfileId"]');
+        const boundaryProfile = root?.querySelector('[data-setting="boundaryProfileId"]');
+        const profileOptions = getSupportedConnectionProfiles();
+        const profileStatus = root?.querySelector('[data-profile-status]');
+        if (profileStatus) profileStatus.textContent = profileOptions.length ? `${profileOptions.length} supported SillyTavern connection profile(s) available. Credentials stay in SillyTavern.` : 'Connection Manager profiles unavailable; using the active SillyTavern connection.';
+        for (const select of [summaryProfile, boundaryProfile]) {
+            if (!select) continue;
+            select.replaceChildren(new Option('Use current SillyTavern connection', ''));
+            for (const profile of profileOptions) select.add(new Option(`${profile.name} · ${profile.model || profile.api}`, profile.id));
+        }
+        if (summaryProfile) {
+            summaryProfile.value = getSettings().summaryProfileId || '';
+            summaryProfile.addEventListener('change', () => { getSettings().summaryProfileId = summaryProfile.value; context.saveSettingsDebounced(); });
+        }
+        if (boundaryProfile) {
+            boundaryProfile.value = getSettings().boundaryProfileId || '';
+            boundaryProfile.addEventListener('change', () => { getSettings().boundaryProfileId = boundaryProfile.value; context.saveSettingsDebounced(); });
+        }
+        root?.querySelector('[data-action="test-summary-connection"]')?.addEventListener('click', () => testConnectionProfile('summary').catch(error => notify(`Summary connection failed: ${error.message}`, 'error')));
+        root?.querySelector('[data-action="test-boundary-connection"]')?.addEventListener('click', () => testConnectionProfile('boundary-assessment').catch(error => notify(`Boundary connection failed: ${error.message}`, 'error')));
+
+        for (const [key, field] of [['summarySystemPrompt', 'summarySystemPrompt'], ['boundarySystemPrompt', 'boundarySystemPrompt']]) {
+            const area = root?.querySelector(`[data-setting="${field}"]`);
+            if (area) { area.value = getSettings()[key] || ''; area.addEventListener('change', () => { getSettings()[key] = area.value; context.saveSettingsDebounced(); }); }
+        }
+        for (const field of ['dailyCostLimit', 'inputCostPerMillion', 'outputCostPerMillion']) {
+            const input = root?.querySelector(`[data-setting="${field}"]`);
+            if (input) { input.value = String(getSettings()[field]); input.addEventListener('change', () => { getSettings()[field] = Math.max(0, Number(input.value) || 0); context.saveSettingsDebounced(); }); }
+        }
+        const requestLimit = root?.querySelector('[data-setting="dailyRequestLimit"]');
+        if (requestLimit) { requestLimit.value = String(getSettings().dailyRequestLimit); requestLimit.addEventListener('change', () => { getSettings().dailyRequestLimit = Math.max(0, Number.parseInt(requestLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
+        const tokenLimit = root?.querySelector('[data-setting="dailyTokenLimit"]');
+        if (tokenLimit) { tokenLimit.value = String(getSettings().dailyTokenLimit); tokenLimit.addEventListener('change', () => { getSettings().dailyTokenLimit = Math.max(0, Number.parseInt(tokenLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
         const automatic = root?.querySelector('[data-setting="automaticDetection"]');
         if (automatic) {
             automatic.checked = getSettings().automaticDetection;
@@ -699,6 +914,8 @@ function installRuntime() {
             queue,
             getChatToken: currentChatToken,
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
+            generate: generateWithConfiguredConnection,
+            getSystemPrompt: (kind, fallback) => { const s = getSettings(); return kind === 'boundary-assessment' ? (s.boundarySystemPrompt || fallback) : (s.summarySystemPrompt || fallback); },
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');

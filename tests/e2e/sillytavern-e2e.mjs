@@ -26,10 +26,18 @@ try {
             { name: 'Guard', is_user: false, mes: 'The city gates close.', extra: { chapterBuilderAnchor: 'old-2' } },
             { name: 'User', is_user: true, mes: 'They search for an inn.', extra: { chapterBuilderAnchor: 'active-1' } },
         ];
+        const profileCalls = [];
+        const mockProfiles = [{ id: 'profile-summary', name: 'Mock Summary Profile', api: 'openai', model: 'mock-model' }];
         const context = {
             chat: transcript,
             chatMetadata: { integrity: 'browser-e2e' },
-            extensionSettings: { chapterBuilder: { enabled: true, automaticDetection: true, assessmentMode: 'local-only', maxAssessmentsPerHour: 0 } },
+            extensionSettings: { disabledExtensions: [], connectionManager: { profiles: mockProfiles, selectedProfile: 'profile-summary' }, chapterBuilder: { enabled: true, automaticDetection: true, assessmentMode: 'local-only', maxAssessmentsPerHour: 0 } },
+            ConnectionManagerRequestService: {
+                getSupportedProfiles: () => mockProfiles,
+                getProfile: id => mockProfiles.find(profile => profile.id === id),
+                validateProfile: profile => ({ selected: 'openai', source: 'openai' }),
+                sendRequest: async (id, messages, maxTokens, options) => { profileCalls.push({ id, maxTokens, stream: options.stream }); return { content: 'CONNECTION_OK' }; },
+            },
             eventTypes: {},
             eventSource: { on() {}, off() {} },
             uuidv4: () => `browser-anchor-${++anchorCounter}`,
@@ -83,6 +91,25 @@ try {
             drawerContent.style.width = '100%';
         }
 
+        const sceneStyleFixture = document.createElement('div');
+        sceneStyleFixture.className = 'cb-scene';
+        sceneStyleFixture.textContent = 'Scene divider style fixture';
+        mountedPanel?.querySelector('[data-chapter-list]')?.append(sceneStyleFixture);
+        const sceneDividerStyle = sceneStyleFixture.isConnected ? {
+            borderLeftWidth: getComputedStyle(sceneStyleFixture).borderLeftWidth,
+            marginLeft: getComputedStyle(sceneStyleFixture).marginLeft,
+        } : null;
+
+        document.querySelector('[data-action="scan-now"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
+        if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
+        document.querySelector('[data-action="test-summary-connection"]')?.click();
+        const boundaryProfileSelect = document.querySelector('[data-setting="boundaryProfileId"]');
+        if (boundaryProfileSelect) { boundaryProfileSelect.value = 'profile-summary'; boundaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
+        document.querySelector('[data-action="test-boundary-connection"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 35));
+
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -96,11 +123,17 @@ try {
                 ? getComputedStyle(summaryDialog.querySelector('button[type="submit"]')).backgroundColor : '',
         } : null;
         if (summaryTextarea) {
-            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
+            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.'
             summaryDialog.querySelector('button[type="submit"]')?.click();
             await new Promise(resolve => setTimeout(resolve, 20));
         }
         const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
+        const manualControlsBeforeDelete = [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent);
+        window.confirm = () => true;
+        const deleteSummaryButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Delete chapter summary');
+        deleteSummaryButton?.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const summaryDeleted = context.chatMetadata.stChapterBuilder.chapters[0]?.summary === '';
 
         context.chatMetadata.stChapterBuilder = {
             version: 1,
@@ -159,7 +192,15 @@ try {
             toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
+            connectionProfileControls: [...document.querySelectorAll('[data-setting=\"summaryProfileId\"], [data-setting=\"boundaryProfileId\"]')].length,
+            budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"], [data-setting=\"dailyCostLimit\"], [data-setting=\"inputCostPerMillion\"], [data-setting=\"outputCostPerMillion\"]')].length,
+            promptControls: [...document.querySelectorAll('[data-setting=\"summarySystemPrompt\"], [data-setting=\"boundarySystemPrompt\"]')].length,
+            profileCalls,
+            usageRequests: context.extensionSettings.chapterBuilder.usage?.requests ?? 0,
+            usageTokens: context.extensionSettings.chapterBuilder.usage?.estimatedTokens ?? 0,
+            scanButton: Boolean(document.querySelector('[data-action=\"scan-now\"]')),
             summaryDialogStyles,
+            sceneDividerStyle,
             continueAborted,
             interceptorLoaded: typeof window.chapterBuilderGenerateInterceptor === 'function',
             aborted,
@@ -168,7 +209,8 @@ try {
             summaryMarker: promptChat[0]?.extra?.chapterBuilderInjectedSummary ?? null,
             extensionPanelMounted: Boolean(document.getElementById('chapterbuilder-panel')),
             lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
-            manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
+            manualControls: manualControlsBeforeDelete,
+            summaryDeleted,
             editedSummary,
             mobileActionButtons: [...(document.querySelector('[data-chapter-list] .cb-actions')?.querySelectorAll('button') ?? [])].map(button => ({
                 label: button.textContent,
@@ -206,7 +248,16 @@ try {
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
     assert.equal(result.initialStatusText, '1 chapter · 1 scene', 'single chapter and scene counts must use singular labels');
-    assert.equal(result.toolbarButtons.length, 3, 'all three primary toolbar actions must be present');
+    assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
+    assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
+    assert.equal(result.summaryDeleted, true, 'active chapter summary deletion must clear only the summary after confirmation');
+    assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
+    assert.equal(result.budgetControls, 5, 'daily request, token, cost cap, and input/output price controls must be mounted');
+    assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
+    assert.equal(result.profileCalls.length, 2, 'summary and boundary connection tests must use their selected native Connection Manager profiles');
+    assert.equal(result.profileCalls[0].id, 'profile-summary');
+    assert.equal(result.usageRequests, 2, 'both connection test requests must be counted against the daily budget');
+    assert.ok(result.usageTokens > 0, 'estimated token usage must be recorded');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
     const toolbarWidths = Object.fromEntries(result.toolbarButtons.map(button => [button.action, button.width]));
@@ -215,6 +266,7 @@ try {
     assert.ok(toolbarWidths['close-chapter'] >= result.toolbarWidth * 0.9, 'Archive current chapter must span the full toolbar width');
     assert.match(result.toolbarButtons.find(button => button.action === 'close-chapter').gridColumn, /1 \/ -1/, 'archive action must span both grid columns');
     assert.ok(result.toolbarButtons.every(button => button.whiteSpace === 'normal'), 'primary toolbar labels must wrap normally');
+    assert.deepEqual(result.sceneDividerStyle, { borderLeftWidth: '0px', marginLeft: '0px' }, 'scene cards must not draw a vertical divider between chapter cards');
     assert.deepEqual(result.summaryDialogStyles, {
         background: 'rgb(0, 0, 0)',
         borderColor: 'rgb(22, 140, 255)',
@@ -224,6 +276,8 @@ try {
     assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
     assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
+    assert.ok(result.manualControls.includes('Generate chapter summary'), 'active chapter summary generation must be available');
+    assert.ok(result.manualControls.includes('Delete chapter summary'), 'chapter summary deletion control must be available for non-archived chapters with summaries');
     assert.match(result.editedSummary, /A manually edited summary/);
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
