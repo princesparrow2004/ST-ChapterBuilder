@@ -706,7 +706,7 @@ function renderPanel() {
             if (detailParts.length) sceneItem.append(sceneDetails);
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
-            if (scene.messageAnchors.length) addAction(sceneActions, 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
+            if (scene.messageAnchors.length) addAction(sceneActions, scene.summary ? 'Regenerate scene summary' : 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
             addAction(sceneActions, 'Rename scene', async () => {
                 const value = globalThis.prompt?.('Scene title', scene.title);
                 if (value === null || value === undefined) return;
