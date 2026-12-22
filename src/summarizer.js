@@ -110,8 +110,9 @@ export function createSummarizer({
         }, { key: `chapter:${chapterId}` });
     }
 
-    async function assessBoundary(message, previousMessage) {
+    async function assessBoundary(message, previousMessage, chatToken = getChatToken()) {
         return withInternalCallGuard(async () => {
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before boundary assessment.');
             const context = getContext();
             const prompt = [
                 'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
@@ -126,6 +127,7 @@ export function createSummarizer({
                 systemPrompt: 'You are a conservative narrative continuity classifier.',
                 prompt,
             });
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed during boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             const clean = String(raw)
                 .replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '')
