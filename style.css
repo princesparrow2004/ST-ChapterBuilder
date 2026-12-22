@@ -24,3 +24,8 @@
 .chapterbuilder-settings .cb-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0; }
 .chapterbuilder-settings .cb-actions button { font-size: 0.82em; }
 .chapterbuilder-settings .cb-actions button:disabled { opacity: 0.45; }
+
+.chapterbuilder-settings .cb-summary-dialog { width: min(42rem, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem); padding: 0.9rem; border: 1px solid var(--SmartThemeBorderColor); border-radius: 0.6rem; color: var(--SmartThemeBodyColor, inherit); background: var(--SmartThemeBlurTintColor, #222); }
+.chapterbuilder-settings .cb-summary-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.chapterbuilder-settings .cb-summary-dialog form { display: grid; gap: 0.65rem; }
+.chapterbuilder-settings .cb-summary-dialog textarea { width: 100%; min-height: 12rem; box-sizing: border-box; resize: vertical; }
