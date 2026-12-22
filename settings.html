@@ -1,0 +1,33 @@
+<div id="chapterbuilder-panel" class="chapterbuilder-settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>ST-ChapterBuilder</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <div class="cb-toolbar">
+                <button type="button" class="menu_button" data-action="new-scene">New scene</button>
+                <button type="button" class="menu_button" data-action="new-chapter">Close &amp; start chapter</button>
+                <button type="button" class="menu_button" data-action="close-chapter">Archive current chapter</button>
+            </div>
+            <label class="checkbox_label">
+                <input type="checkbox" data-setting="automaticDetection" />
+                <span>Automatic scene and chapter detection</span>
+            </label>
+            <label class="cb-setting">
+                <span>Boundary assessment</span>
+                <select data-setting="assessmentMode">
+                    <option value="adaptive">Adaptive (recommended)</option>
+                    <option value="every-message">Every message (budget limited)</option>
+                    <option value="local-only">Local signals only</option>
+                </select>
+            </label>
+            <div class="cb-meta">
+                <span data-status>Loading chat…</span>
+                <span data-queue-status></span>
+            </div>
+            <div data-chapter-list class="cb-chapter-list"></div>
+            <p class="cb-footnote">Original transcript messages remain visible. Archived chapters are replaced in AI context by their summaries.</p>
+        </div>
+    </div>
+</div>
