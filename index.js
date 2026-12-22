@@ -15,7 +15,7 @@ import {
     normalizeState,
     reconcileState,
     closeScene,
-    renameChapter, renameScene, editChapterSummary, editSceneSummary,
+    renameChapter, renameScene, editChapterSummary, editSceneSummary, deleteChapterSummary, deleteSceneSummary,
     reassignScene, splitSceneAtAnchor, mergeScenes, splitChapterBeforeScene, mergeChapters,
 } from './src/core.js';
 import { SerialQueue } from './src/queue.js';
@@ -663,8 +663,9 @@ function renderPanel() {
             if (!globalThis.confirm?.('Delete this chapter summary? Source messages and chapter metadata will remain untouched.')) return;
             if (chapter.status === ARCHIVED) throw new Error('Cannot delete the only valid AI-context replacement for an archived chapter. Regenerate or replace it first.');
             const latest = getState();
-            const target = latest.chapters.find(item => item.id === chapter.id);
-            if (target) { target.summary = ''; target.summaryStale = false; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
+            deleteChapterSummary(latest, chapter.id);
+            await setState(latest);
+            renderPanel();
         }, chapter.status === ARCHIVED);
         if (chapter.status === 'active' && chapter.messageAnchors.length) {
             addAction(chapterActions, 'Generate chapter summary', () => runtime.summarizer.summarizeChapter(chapter.id, { allowActive: true }).then(() => { notify('Chapter summary generated.', 'success'); renderPanel(); }));
@@ -718,8 +719,8 @@ function renderPanel() {
             if (scene.summary) addAction(sceneActions, 'Delete scene summary', async () => {
                 if (!globalThis.confirm?.('Delete this scene summary? Source messages and scene metadata will remain untouched.')) return;
                 const latest = getState();
-                const target = latest.scenes.find(entry => entry.id === scene.id);
-                if (target) { target.summary = ''; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
+                deleteSceneSummary(latest, scene.id);
+                await persistManualChanges(latest);
             });
             if (scene.messageAnchors.length > 1 && chapter.status !== 'closing') addAction(sceneActions, 'Split scene', async () => {
                 const answer = globalThis.prompt?.(`Start the new scene at message number 2–${scene.messageAnchors.length} (within this scene)`, '2');
