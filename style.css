@@ -214,3 +214,17 @@ dialog.cb-summary-dialog button:focus-visible {
     background: #0d2b49 !important;
     border-color: #39a3ff !important;
 }
+
+
+/* Scene cards are nested by spacing, not a timeline rail. The old left border
+   looked like a continuous vertical divider running between chapter cards. */
+#chapterbuilder-panel .cb-scene {
+    margin-left: 0;
+    padding-left: 0.55rem;
+    border-left: 0 !important;
+}
+#chapterbuilder-panel .cb-scene::before,
+#chapterbuilder-panel .cb-scene::after {
+    content: none !important;
+    display: none !important;
+}
