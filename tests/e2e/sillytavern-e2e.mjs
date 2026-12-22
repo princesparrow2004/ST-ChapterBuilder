@@ -183,7 +183,7 @@ Second line remains editable.';
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
             connectionProfileControls: [...document.querySelectorAll('[data-setting=\"summaryProfileId\"], [data-setting=\"boundaryProfileId\"]')].length,
-            budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"]')].length,
+            budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"], [data-setting=\"dailyCostLimit\"], [data-setting=\"inputCostPerMillion\"], [data-setting=\"outputCostPerMillion\"]')].length,
             promptControls: [...document.querySelectorAll('[data-setting=\"summarySystemPrompt\"], [data-setting=\"boundarySystemPrompt\"]')].length,
             profileCalls,
             usageRequests: context.extensionSettings.chapterBuilder.usage?.requests ?? 0,
@@ -240,7 +240,7 @@ Second line remains editable.';
     assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
-    assert.equal(result.budgetControls, 2, 'daily request and token budget controls must be mounted');
+    assert.equal(result.budgetControls, 5, 'daily request, token, cost cap, and input/output price controls must be mounted');
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
     assert.equal(result.profileCalls.length, 1, 'the summary connection test must use the selected native Connection Manager profile');
     assert.equal(result.profileCalls[0].id, 'profile-summary');
