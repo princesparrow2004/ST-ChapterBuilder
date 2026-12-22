@@ -530,9 +530,10 @@ export function reassignScene(state, sceneId, targetChapterId) {
     const source = requireChapter(state, scene.chapterId);
     const target = requireChapter(state, targetChapterId);
     if (source.id === target.id) return scene;
-    if (source.sceneIds.length <= 1) throw new Error('A chapter must retain at least one scene; merge chapters instead of moving its only scene.');
     if (source.status === CLOSING || target.status === CLOSING) throw new Error('Scenes cannot be reassigned while a chapter is closing.');
     if (source.status !== target.status) throw new Error('Reassignment must stay within the same context lifecycle state (active or archived).');
+    if (source.sceneIds.length <= 1) throw new Error('A chapter must retain at least one scene; merge chapters instead of moving its only scene.');
+    if (scene.status === ACTIVE && state.scenes.some(item => item.id !== scene.id && item.chapterId === target.id && item.status === ACTIVE)) throw new Error('The destination chapter already has an active scene.');
     if (target.sceneIds.includes(scene.id)) throw new Error('The target chapter already contains this scene.');
     source.sceneIds = source.sceneIds.filter(id => id !== scene.id);
     target.sceneIds.push(scene.id);
@@ -567,7 +568,7 @@ export function splitSceneAtAnchor(state, sceneId, firstAnchorOfNewScene, title 
     chapter.sceneIds.splice(position + 1, 0, next.id);
     state.scenes.push(next);
     rebuildChapterAnchors(state, chapter);
-    if (state.activeSceneId === scene.id) state.activeSceneId = next.id;
+    if (state.activeSceneId === scene.id) { scene.status = 'closed'; next.status = ACTIVE; state.activeSceneId = next.id; }
     if (chapter.status === ARCHIVED) touchChapterSummary(chapter);
     return next;
 }
@@ -575,9 +576,7 @@ export function mergeScenes(state, sourceSceneId, targetSceneId) {
     if (sourceSceneId === targetSceneId) throw new Error('Choose two different scenes.');
     const source = requireScene(state, sourceSceneId);
     const target = requireScene(state, targetSceneId);
-    if (source.chapterId !== target.chapterId || source.status !== target.status) {
-        throw new Error('Scenes can only be merged within the same chapter and lifecycle state.');
-    }
+    if (source.chapterId !== target.chapterId) throw new Error('Scenes can only be merged within the same chapter.');
     const chapter = requireChapter(state, target.chapterId);
     if (chapter.status === CLOSING) throw new Error('Scenes cannot be merged while the chapter is closing.');
     const order = chapter.sceneIds;
@@ -586,18 +585,20 @@ export function mergeScenes(state, sourceSceneId, targetSceneId) {
     const earlier = targetIndex <= sourceIndex ? target : source;
     const later = earlier === target ? source : target;
     earlier.messageAnchors.push(...later.messageAnchors);
+    if (source.status === ACTIVE || target.status === ACTIVE) earlier.status = ACTIVE;
+    else earlier.status = 'closed';
     earlier.summary = '';
     earlier.updatedAt = Date.now();
     chapter.sceneIds = order.filter(id => id !== later.id);
     state.scenes = state.scenes.filter(item => item.id !== later.id);
-    if (state.activeSceneId === later.id) state.activeSceneId = earlier.id;
+    if (state.activeSceneId === later.id || state.activeSceneId === earlier.id) state.activeSceneId = earlier.status === ACTIVE ? earlier.id : null;
     rebuildChapterAnchors(state, chapter);
     if (chapter.status === ARCHIVED) touchChapterSummary(chapter);
     return earlier;
 }
 export function splitChapterBeforeScene(state, chapterId, firstSceneOfNewChapter, title = '') {
     const chapter = requireChapter(state, chapterId);
-    if (chapter.status === CLOSING) throw new Error('A chapter cannot be split while it is closing.');
+    if (chapter.status !== ARCHIVED) throw new Error('Only archived chapters can be split safely. Archive the chapter first.');
     const index = chapter.sceneIds.indexOf(firstSceneOfNewChapter);
     if (index <= 0) throw new Error('Choose a scene after the first scene to start the new chapter.');
     const movedIds = chapter.sceneIds.splice(index);
