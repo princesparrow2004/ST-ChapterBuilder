@@ -302,10 +302,8 @@ async function handleNewMessage() {
 }
 
 function enqueueMessageWork() {
-    // Internal raw-generation jobs run under a scoped guard. They must not be
-    // mistaken for newly appended roleplay messages if ST emits related events.
-    if (runtime?.summarizer.isInternalCall()) return messageWork;
-    messageWork = messageWork.then(() => handleNewMessage()).catch(error => {
+    const eventChatToken = currentChatToken();
+    messageWork = messageWork.then(() => isCurrentChat(eventChatToken) ? handleNewMessage() : undefined).catch(error => {
         console.error('[ChapterBuilder] Message processing failed.', error);
     });
     return messageWork;
@@ -506,7 +504,10 @@ globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize,
         const context = getContext();
         const reconciled = reconcileState(getState(), context.chat);
         const state = reconciled.state;
-        if (reconciled.changed) await setState(state);
+        if (reconciled.changed) {
+            await setState(state);
+            scheduleAnchorSave();
+        }
         const archived = state.chapters.filter(chapter => chapter.status === ARCHIVED);
         if (!archived.length) return;
         const replacement = buildContextChat(chat, state);
