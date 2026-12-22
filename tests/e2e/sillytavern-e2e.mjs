@@ -46,6 +46,9 @@ try {
 
         const settingsContainer = document.createElement('div');
         settingsContainer.id = 'extensions_settings2';
+        settingsContainer.style.display = 'block';
+        settingsContainer.style.width = '100%';
+        settingsContainer.style.maxWidth = '100vw';
         document.body.append(settingsContainer);
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
@@ -54,8 +57,15 @@ try {
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
         await new Promise(resolve => setTimeout(resolve, 0));
-        const summaryDialog = document.querySelector('.cb-summary-dialog');
+        const summaryDialog = document.querySelector('dialog.cb-summary-dialog');
         const summaryTextarea = summaryDialog?.querySelector('textarea');
+        const summaryDialogStyles = summaryDialog ? {
+            background: getComputedStyle(summaryDialog).backgroundColor,
+            borderColor: getComputedStyle(summaryDialog).borderTopColor,
+            textareaBackground: summaryTextarea ? getComputedStyle(summaryTextarea).backgroundColor : '',
+            buttonBackground: summaryDialog.querySelector('button[type="submit"]')
+                ? getComputedStyle(summaryDialog.querySelector('button[type="submit"]')).backgroundColor : '',
+        } : null;
         if (summaryTextarea) {
             summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
             summaryDialog.querySelector('button[type="submit"]')?.click();
@@ -108,7 +118,19 @@ try {
         let continueAborted = false;
         await window.chapterBuilderGenerateInterceptor(continuePrompt, 4096, () => { continueAborted = true; }, 'continue');
 
+        const toolbar = document.querySelector('#chapterbuilder-panel .cb-toolbar');
+        const toolbarButtons = [...(toolbar?.querySelectorAll('button[data-action]') ?? [])].map(button => ({
+            action: button.dataset.action,
+            width: Math.round(button.getBoundingClientRect().width),
+            gridColumn: getComputedStyle(button).gridColumn,
+            whiteSpace: getComputedStyle(button).whiteSpace,
+        }));
         const output = {
+            initialStatusText: document.querySelector('#chapterbuilder-panel [data-status]')?.textContent ?? '',
+            toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
+            toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
+            toolbarButtons,
+            summaryDialogStyles,
             continueAborted,
             interceptorLoaded: typeof window.chapterBuilderGenerateInterceptor === 'function',
             aborted,
@@ -149,6 +171,22 @@ try {
     ]);
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
+    assert.equal(result.initialStatusText, '1 chapter · 1 scene', 'single chapter and scene counts must use singular labels');
+    assert.equal(result.toolbarButtons.length, 3, 'all three primary toolbar actions must be present');
+    assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
+    assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
+    const toolbarWidths = Object.fromEntries(result.toolbarButtons.map(button => [button.action, button.width]));
+    assert.ok(toolbarWidths['new-scene'] >= result.toolbarWidth * 0.4, 'New scene must occupy a full grid column');
+    assert.ok(toolbarWidths['new-chapter'] >= result.toolbarWidth * 0.4, 'Close & start chapter must occupy a full grid column');
+    assert.ok(toolbarWidths['close-chapter'] >= result.toolbarWidth * 0.9, 'Archive current chapter must span the full toolbar width');
+    assert.match(result.toolbarButtons.find(button => button.action === 'close-chapter').gridColumn, /1 \/ -1/, 'archive action must span both grid columns');
+    assert.ok(result.toolbarButtons.every(button => button.whiteSpace === 'normal'), 'primary toolbar labels must wrap normally');
+    assert.deepEqual(result.summaryDialogStyles, {
+        background: 'rgb(0, 0, 0)',
+        borderColor: 'rgb(22, 140, 255)',
+        textareaBackground: 'rgb(8, 11, 18)',
+        buttonBackground: 'rgb(7, 26, 45)',
+    }, 'the body-level summary dialog must retain the AMOLED theme');
     assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
     assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
