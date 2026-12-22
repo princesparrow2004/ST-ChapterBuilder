@@ -1,6 +1,6 @@
 import { ARCHIVED, CLOSING, parseSummaryOutput, resolveStoredAnchor } from './core.js';
 
-const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied source. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return a JSON object with string fields title and summary.';
+const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied source. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return JSON with string fields title, summary, location, and storyTime; and string-array fields charactersPresent, charactersMentioned, presenceChanges, events, and unresolvedThreads. Distinguish characters actually present from characters merely mentioned; note entrances/exits in presenceChanges. Use empty strings/arrays when unknown.';
 
 export function createSummarizer({
     getContext,
@@ -60,7 +60,7 @@ export function createSummarizer({
             }
             if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
             const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\n\n');
-            const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only: {"title":"...","summary":"..."}`;
+            const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`;
             const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
@@ -83,6 +83,7 @@ export function createSummarizer({
             if (!target) return null;
             target.summary = result.summary;
             if (result.title) target.title = result.title;
+            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();
             await setState(latest);
             onStatus({ type: 'scene-summary-complete', id: sceneId });
@@ -126,6 +127,7 @@ export function createSummarizer({
                         if (latestScene) {
                             latestScene.summary = sceneResult.summary;
                             if (sceneResult.title) latestScene.title = sceneResult.title;
+                            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) latestScene[field] = sceneResult[field] ?? (Array.isArray(latestScene[field]) ? [] : '');
                             latestScene.updatedAt = Date.now();
                             await setState(latest);
                         }
@@ -146,6 +148,7 @@ export function createSummarizer({
             if (!archivedRegeneration && target.status !== CLOSING) throw new Error('Chapter state changed before archive commit.');
             target.summary = result.summary;
             if (result.title) target.title = result.title;
+            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();
             if (!archivedRegeneration) target.status = ARCHIVED;
             await setState(latest);
