@@ -879,8 +879,6 @@ function installRuntime() {
             getChatToken: currentChatToken,
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
             generate: generateWithConfiguredConnection,
-            onBeforeRequest: ({ kind, prompt, systemPrompt }) => reserveGenerationBudget(kind, prompt, systemPrompt),
-            onAfterRequest: (ticket, result) => finishGenerationBudget(ticket, result),
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
