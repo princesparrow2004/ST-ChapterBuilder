@@ -47,8 +47,12 @@ try {
         const settingsContainer = document.createElement('div');
         settingsContainer.id = 'extensions_settings2';
         settingsContainer.style.display = 'block';
-        settingsContainer.style.width = '100%';
+        settingsContainer.style.position = 'fixed';
+        settingsContainer.style.left = '0';
+        settingsContainer.style.top = '0';
+        settingsContainer.style.width = '360px';
         settingsContainer.style.maxWidth = '100vw';
+        settingsContainer.style.zIndex = '10000';
         document.body.append(settingsContainer);
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
