@@ -106,32 +106,74 @@ export function resolveStoredAnchor(stored, index) {
 
 export function reconcileState(stateInput, chat) {
     const state = normalizeState(stateInput);
-    const resolved = resolveAnchorRecords(chat);
-    const present = new Set(resolved.byId.keys());
+    let resolved = resolveAnchorRecords(chat);
     let changed = false;
-    for (const scene of state.scenes) {
-        const before = scene.messageAnchors.length;
-        scene.messageAnchors = scene.messageAnchors.filter(item => {
-            const ref = resolveStoredAnchor(item);
-            return ref && present.has(ref.id);
-        });
-        if (before !== scene.messageAnchors.length) changed = true;
+    const changedAnchorIds = new Set();
+    const changedSceneIds = new Set();
+    const claimedFallbackMessages = new Set();
+
+    // Recover a missing message.extra anchor only when its stored fingerprint
+    // identifies exactly one transcript message. Ambiguous identical messages
+    // are deliberately left unlinked rather than guessed.
+    const storedRefs = state.scenes.flatMap(scene => scene.messageAnchors.map(item => resolveStoredAnchor(item)).filter(Boolean));
+    for (const ref of storedRefs) {
+        if (resolved.byId.has(ref.id) || !ref.fingerprint) continue;
+        const candidates = (resolved.byFingerprint.get(ref.fingerprint) ?? [])
+            .filter(record => !claimedFallbackMessages.has(record.index));
+        if (candidates.length !== 1) continue;
+        const candidate = candidates[0];
+        candidate.message.extra ??= {};
+        candidate.message.extra.chapterBuilderAnchor = ref.id;
+        claimedFallbackMessages.add(candidate.index);
+        changed = true;
+        changedAnchorIds.add(ref.id);
+        resolved = resolveAnchorRecords(chat);
     }
+
+    const present = new Set(resolved.byId.keys());
+    for (const scene of state.scenes) {
+        const next = [];
+        for (const item of scene.messageAnchors) {
+            const ref = resolveStoredAnchor(item);
+            if (!ref || !present.has(ref.id)) {
+                if (ref?.id) changedAnchorIds.add(ref.id);
+                changedSceneIds.add(scene.id);
+                changed = true;
+                continue;
+            }
+            const current = resolved.byId.get(ref.id);
+            if (typeof item === 'object' && item.fingerprint !== current.fingerprint) {
+                item.fingerprint = current.fingerprint;
+                changedAnchorIds.add(ref.id);
+                changedSceneIds.add(scene.id);
+                changed = true;
+            }
+            next.push(typeof item === 'string' ? { id: ref.id, fingerprint: current.fingerprint } : item);
+        }
+        if (next.length !== scene.messageAnchors.length) changed = true;
+        scene.messageAnchors = next;
+    }
+
+    const changedChapterIds = new Set();
     for (const chapter of state.chapters) {
-        const anchorSet = new Set();
+        const next = [];
+        const seen = new Set();
         for (const sceneId of chapter.sceneIds) {
             const scene = state.scenes.find(x => x.id === sceneId);
-            if (scene) for (const item of scene.messageAnchors) {
+            if (!scene) continue;
+            if (changedSceneIds.has(sceneId)) changedChapterIds.add(chapter.id);
+            for (const item of scene.messageAnchors) {
                 const ref = resolveStoredAnchor(item);
-                if (ref) anchorSet.add(ref.id);
+                if (!ref || seen.has(ref.id)) continue;
+                seen.add(ref.id);
+                next.push({ id: ref.id, fingerprint: resolved.byId.get(ref.id)?.fingerprint ?? ref.fingerprint });
             }
         }
-        const before = chapter.messageAnchors.length;
-        chapter.messageAnchors = chapter.messageAnchors.filter(item => {
-            const ref = resolveStoredAnchor(item);
-            return ref && present.has(ref.id) && anchorSet.has(ref.id);
-        });
-        if (before !== chapter.messageAnchors.length) changed = true;
+        if (JSON.stringify(next) !== JSON.stringify(chapter.messageAnchors)) {
+            chapter.messageAnchors = next;
+            changed = true;
+            changedChapterIds.add(chapter.id);
+        }
     }
     if (state.activeSceneId && !state.scenes.some(x => x.id === state.activeSceneId && x.status === ACTIVE)) {
         state.activeSceneId = null;
@@ -141,7 +183,7 @@ export function reconcileState(stateInput, chat) {
         state.activeChapterId = null;
         changed = true;
     }
-    return { state, changed, resolved };
+    return { state, changed, resolved, changedAnchorIds, changedChapterIds };
 }
 
 export function createChapter(state, title = '') {
