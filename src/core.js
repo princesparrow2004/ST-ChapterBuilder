@@ -399,7 +399,7 @@ export function parseSummaryOutput(output) {
     };
 }
 
-export function buildContextChat(chat, state, assistantName = 'Assistant') {
+export function buildContextChat(chat, state, assistantName = 'Assistant', chapterSummaryScan = true) {
     const archived = state.chapters
         .filter(x => x.status === ARCHIVED)
         .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
@@ -449,7 +449,7 @@ export function buildContextChat(chat, state, assistantName = 'Assistant') {
                 mes: summaryText,
                 original_mes: summaryText,
                 index: chat[i]?.index ?? i,
-                extra: { chapterBuilderInjectedSummary: chapter.id, scan: true },
+                extra: { chapterBuilderInjectedSummary: chapter.id, scan: chapterSummaryScan !== false },
             });
         }
         if (i === chat.length) break;
