@@ -46,6 +46,18 @@ try {
         const extension = await import(extensionUrl);
         await extension.activate();
 
+        const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
+        summaryEditorButton?.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const summaryDialog = document.querySelector('.cb-summary-dialog');
+        const summaryTextarea = summaryDialog?.querySelector('textarea');
+        if (summaryTextarea) {
+            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
+            summaryDialog.querySelector('button[type="submit"]')?.click();
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
+
         context.chatMetadata.stChapterBuilder = {
             version: 1,
             activeChapterId: 'chapter-current',
@@ -77,18 +89,6 @@ try {
                 { id: 'scene-current', title: 'Current scene', chapterId: 'chapter-current', status: 'active', messageAnchors: [{ id: 'active-1', fingerprint: 'f3' }], summary: '' },
             ],
         };
-
-        const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
-        summaryEditorButton?.click();
-        await new Promise(resolve => setTimeout(resolve, 0));
-        const summaryDialog = document.querySelector('.cb-summary-dialog');
-        const summaryTextarea = summaryDialog?.querySelector('textarea');
-        if (summaryTextarea) {
-            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
-            summaryDialog.querySelector('button[type="submit"]')?.click();
-            await new Promise(resolve => setTimeout(resolve, 20));
-        }
-        const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
 
         const promptChat = transcript.map(message => ({ ...message, extra: { ...message.extra } }));
         let aborted = false;
