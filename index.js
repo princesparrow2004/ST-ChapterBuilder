@@ -297,8 +297,7 @@ function getScenarioHints() {
     }
     const worldNames = context.getWorldInfoNames?.() ?? [];
     if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
-    return hints.filter(Boolean).join('\
-').slice(0, 2400);
+    return hints.filter(Boolean).join('\n').slice(0, 2400);
 }
 
 function shouldRunAssessment(localResult, settings) {
@@ -745,8 +744,7 @@ function renderPanel() {
             addAction(sceneActions, 'Reassign scene', async () => {
                 const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
                 if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
-                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('
-');
+                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\n');
                 const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:
 ${choices}`, '1');
                 if (answer === null || answer === undefined) return;
