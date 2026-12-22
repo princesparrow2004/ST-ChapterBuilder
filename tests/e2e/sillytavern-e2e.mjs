@@ -61,7 +61,18 @@ try {
         const extension = await import(extensionUrl);
         await extension.activate();
         const mountedPanel = document.querySelector('#chapterbuilder-panel');
+        const layoutFixture = document.createElement('div');
+        layoutFixture.style.position = 'fixed';
+        layoutFixture.style.left = '0';
+        layoutFixture.style.top = '0';
+        layoutFixture.style.width = '360px';
+        layoutFixture.style.maxWidth = '100vw';
+        layoutFixture.style.boxSizing = 'border-box';
+        layoutFixture.style.display = 'block';
+        layoutFixture.style.zIndex = '10000';
+        document.body.append(layoutFixture);
         if (mountedPanel) {
+            layoutFixture.append(mountedPanel);
             mountedPanel.style.display = 'block';
             mountedPanel.style.width = '100%';
             mountedPanel.style.maxWidth = '100vw';
