@@ -530,6 +530,7 @@ export function reassignScene(state, sceneId, targetChapterId) {
     const source = requireChapter(state, scene.chapterId);
     const target = requireChapter(state, targetChapterId);
     if (source.id === target.id) return scene;
+    if (source.sceneIds.length <= 1) throw new Error('A chapter must retain at least one scene; merge chapters instead of moving its only scene.');
     if (source.status === CLOSING || target.status === CLOSING) throw new Error('Scenes cannot be reassigned while a chapter is closing.');
     if (source.status !== target.status) throw new Error('Reassignment must stay within the same context lifecycle state (active or archived).');
     if (target.sceneIds.includes(scene.id)) throw new Error('The target chapter already contains this scene.');
