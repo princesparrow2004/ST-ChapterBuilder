@@ -232,7 +232,7 @@
 - [ ] Validate endpoint URLs and provider/model settings; do not expose secrets in logs, UI status text, exported scene data, or error messages.
 - [x] Store credentials only through an appropriate SillyTavern-managed secret/credential mechanism when one is verified; otherwise document the security limitation and require explicit user configuration.
 - [ ] Make model, temperature, token/output limits, timeout, retry policy, and structured-output mode configurable where supported.
-- [x] Provide editable, separately scoped prompts/templates for boundary assessment, scene summaries, and chapter rollups; include safe defaults and reset-to-default controls.
+- [ ] Provide editable, separately scoped prompts/templates for boundary assessment, scene summaries, and chapter rollups; include safe defaults and reset-to-default controls.
 - [ ] Display the active profile and model beside queue/usage status so users can tell which connection will be used.
 - [ ] Handle missing, deleted, renamed, or invalid profiles without silently switching to an unintended provider or model.
 - [ ] Test profile persistence, profile switching, provider errors, authentication failures, timeout, cancellation, and chat-switch safety with mocked tests and live SillyTavern verification.
@@ -260,14 +260,14 @@
 
 - [x] Provide a dedicated budget/settings section rather than exposing only a single LLM-assessment-per-hour number.
 - [ ] Track per-chat and global usage for boundary assessments, scene summaries, chapter rollups, retries, and manual operations separately.
-- [x] Record request count, estimated input/output tokens, actual token usage when returned by the provider, model/profile, latency, and estimated cost when pricing data is configured/available.
-- [x] Show current usage, configured limits, remaining budget, and a usage history/reset period in the UI.
-- [x] Support configurable limits for requests, input tokens, output tokens, total tokens, and estimated monetary cost over selectable periods (per operation, per chat, daily, and/or monthly as supported).
+- [ ] Record request count, estimated input/output tokens, actual token usage when returned by the provider, model/profile, latency, and estimated cost when pricing data is configured/available.
+- [ ] Show current usage, configured limits, remaining budget, and a usage history/reset period in the UI.
+- [ ] Support configurable limits for requests, input tokens, output tokens, total tokens, and estimated monetary cost over selectable periods (per operation, per chat, daily, and/or monthly as supported).
 - [ ] Allow separate budgets for boundary detection and summarization so frequent detection cannot consume the entire summary budget.
 - [ ] Provide configurable warning thresholds and a clear action when a limit is reached: pause LLM work, continue local-only detection, or ask for user approval.
 - [ ] Never silently exceed a configured hard limit; manual override must be explicit and visible.
 - [x] Estimate cost before sending when provider pricing and token estimates are available; label estimates as estimates and distinguish them from provider-reported usage.
-- [x] Support per-model pricing configuration or a maintained pricing source without hardcoding one provider's prices as universal.
+- [ ] Support per-model pricing configuration or a maintained pricing source without hardcoding one provider's prices as universal.
 - [ ] Cache assessments and summaries against stable source anchors and model/prompt/profile versions to avoid paying repeatedly for unchanged inputs.
 - [ ] Avoid duplicate concurrent requests for the same source range; deduplicate queue jobs and invalidate cached results only when their inputs materially change.
 - [ ] Show which operation consumed budget and provide enough detail to diagnose unexpected usage.
