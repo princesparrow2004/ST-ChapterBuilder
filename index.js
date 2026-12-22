@@ -408,6 +408,52 @@ async function persistManualChanges(state, { refreshScenes = [], refreshChapters
     }
     renderPanel();
 }
+function requestSummaryText(title, currentValue) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'cb-summary-dialog';
+        const form = document.createElement('form');
+        form.method = 'dialog';
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        const textarea = document.createElement('textarea');
+        textarea.rows = 10;
+        textarea.value = currentValue || '';
+        textarea.setAttribute('aria-label', title);
+        const actions = document.createElement('div');
+        actions.className = 'cb-actions';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'menu_button';
+        cancel.textContent = 'Cancel';
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'menu_button';
+        save.textContent = 'Save summary';
+        const finish = value => {
+            if (dialog.open) dialog.close();
+            dialog.remove();
+            resolve(value);
+        };
+        cancel.addEventListener('click', () => finish(null));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            finish(textarea.value);
+        });
+        actions.append(cancel, save);
+        form.append(heading, textarea, actions);
+        dialog.append(form);
+        document.body.append(dialog);
+        if (typeof dialog.showModal === 'function') {
+            dialog.addEventListener('cancel', event => { event.preventDefault(); finish(null); }, { once: true });
+            dialog.showModal();
+            textarea.focus();
+        } else {
+            dialog.remove();
+            resolve(globalThis.prompt?.(title, currentValue || '') ?? null);
+        }
+    });
+}
 function addAction(parent, label, action, disabled = false) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -450,7 +496,7 @@ function renderPanel() {
             await persistManualChanges(getState());
         });
         addAction(chapterActions, 'Edit chapter summary', async () => {
-            const value = globalThis.prompt?.('Chapter summary', chapter.summary || '');
+            const value = await requestSummaryText('Edit chapter summary', chapter.summary || '');
             if (value === null || value === undefined) return;
             editChapterSummary(getState(), chapter.id, value);
             await persistManualChanges(getState());
@@ -495,7 +541,7 @@ function renderPanel() {
                 await persistManualChanges(getState());
             });
             addAction(sceneActions, 'Edit scene summary', async () => {
-                const value = globalThis.prompt?.('Scene summary', scene.summary || '');
+                const value = await requestSummaryText('Edit scene summary', scene.summary || '');
                 if (value === null || value === undefined) return;
                 editSceneSummary(getState(), scene.id, value);
                 await persistManualChanges(getState());
