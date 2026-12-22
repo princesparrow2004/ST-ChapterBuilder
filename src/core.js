@@ -47,6 +47,7 @@ export function normalizeState(input) {
     for (const chapter of state.chapters) {
         if (!['active', 'closing', 'archived'].includes(chapter.status)) chapter.status = 'active';
         if (typeof chapter.summary !== 'string') chapter.summary = '';
+        if (typeof chapter.summaryStale !== 'boolean') chapter.summaryStale = false;
         if (typeof chapter.title !== 'string') chapter.title = 'Untitled chapter';
         if (!Array.isArray(chapter.charactersPresent)) chapter.charactersPresent = [];
         if (!Array.isArray(chapter.charactersMentioned)) chapter.charactersMentioned = [];
