@@ -35,7 +35,7 @@ npm run check
 
 ## Verification status
 
-Automated tests cover state transitions, anchor stability and fingerprint recovery, branch/deletion reconciliation, boundary detection, summary validation, queue behavior, Scenario Importer/Exporter data-shape adapters, and the prompt-interceptor contract. The ICA adapter validates manifest metadata and safe package-relative paths; it does not unpack or rewrite ZIP assets. SillyTavern's native card/package import remains responsible for preserving binary assets. A real SillyTavern browser/runtime E2E pass is still required before declaring runtime compatibility; it cannot be substituted by unit tests. Prompt-preview/token-counter paths that bypass `generate_interceptor` are not claimed as verified.
+Automated tests cover state transitions, anchor stability and fingerprint recovery, branch/deletion reconciliation, boundary detection, summary validation, queue behavior, Scenario Importer/Exporter data-shape adapters, and the prompt-interceptor contract. The ICA adapter validates manifest metadata and safe package-relative paths; it does not unpack or rewrite ZIP assets. SillyTavern's native card/package import remains responsible for preserving binary assets. A browser E2E workflow checks the extension in a real SillyTavern release server and exercises the actual interceptor with synthetic chat data. It does not call a live model provider or prove backend payload behavior end to end. SillyTavern's current generation path skips `generate_interceptor` for dry runs, so prompt-preview/token-counter paths remain unfiltered and are explicitly not claimed as verified.
 
 ## Design guarantees
 
