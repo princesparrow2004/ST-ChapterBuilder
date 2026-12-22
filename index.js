@@ -135,6 +135,7 @@ async function generateWithConfiguredConnection(kind, prompt, systemPrompt) {
             );
             result = { text: response?.content ?? response?.text ?? '' };
             if (!result.text) throw new Error('The selected connection profile returned an empty response.');
+            if (!result.text.includes('CONNECTION_OK') && prompt === 'Reply with exactly: CONNECTION_OK') throw new Error('The selected connection profile returned an unexpected connection-test response.');
         } else {
             result = await context.generateRaw({ systemPrompt, prompt });
         }
@@ -503,6 +504,7 @@ async function scanCurrentChat() {
     const assigned = new Set(state.scenes.flatMap(scene => scene.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id)));
     let added = 0;
     let suggestions = 0;
+    const chaptersToSummarize = [];
     let previous = null;
     for (const message of context.chat) {
         if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
@@ -514,7 +516,7 @@ async function scanCurrentChat() {
             if (boundary.chapter && active?.messageAnchors.length) {
                 const closing = beginChapterClosing(state);
                 if (closing) {
-                    runtime.summarizer.summarizeChapter(closing.id).catch(error => notify('Manual scan found a chapter boundary, but its summary failed: ' + error.message, 'warning'));
+                    chaptersToSummarize.push(closing.id);
                     const next = createChapter(state);
                     createScene(state, next);
                 }
@@ -535,6 +537,7 @@ async function scanCurrentChat() {
     updateChapterAnchorsFromScenes(state);
     await setState(state);
     if (anchors.changed) scheduleAnchorSave();
+    for (const chapterId of chaptersToSummarize) runtime.summarizer.summarizeChapter(chapterId).catch(error => notify('Manual scan found a chapter boundary, but its summary failed: ' + error.message, 'warning'));
     renderPanel();
     notify(`Manual scan complete: ${context.chat.length} messages checked, ${added} newly assigned, ${suggestions} existing boundary suggestions found. Existing scene assignments were preserved.`, 'success');
 }
