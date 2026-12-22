@@ -30,6 +30,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     maxAssessmentsPerHour: 8,
     confirmBoundaries: false,
     chapterSummaryScan: true,
+    summaryProfileId: '',
+    boundaryProfileId: '',
     dailyRequestLimit: 80,
     dailyTokenLimit: 80000,
     usage: { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 },
@@ -93,6 +95,58 @@ function finishGenerationBudget(ticket, result) {
     settings.usage.lastOutputTokens = outputTokens;
     settings.usage.lastLatencyMs = Date.now() - ticket.startedAt;
     getContext().saveSettingsDebounced();
+}
+
+
+async function generateWithConfiguredConnection(kind, prompt, systemPrompt) {
+    const context = getContext();
+    const settings = getSettings();
+    const profileId = kind === 'boundary-assessment' ? settings.boundaryProfileId : settings.summaryProfileId;
+    const ticket = reserveGenerationBudget(kind, prompt, systemPrompt);
+    try {
+        let result;
+        if (profileId) {
+            const service = context.ConnectionManagerRequestService;
+            if (!service) throw new Error('This SillyTavern version does not expose ConnectionManagerRequestService.');
+            const profile = service.getProfile(profileId);
+            service.validateProfile(profile);
+            const response = await service.sendRequest(
+                profileId,
+                [{ role: 'system', content: String(systemPrompt ?? '') }, { role: 'user', content: String(prompt ?? '') }],
+                2048,
+                { stream: false, extractData: true, includePreset: true, includeInstruct: true },
+            );
+            result = { text: response?.content ?? response?.text ?? '' };
+            if (!result.text) throw new Error('The selected connection profile returned an empty response.');
+        } else {
+            result = await context.generateRaw({ systemPrompt, prompt });
+        }
+        finishGenerationBudget(ticket, result);
+        return result;
+    } catch (error) {
+        finishGenerationBudget(ticket, null);
+        throw error;
+    }
+}
+function getSupportedConnectionProfiles() {
+    try {
+        const context = getContext();
+        if (context.extensionSettings?.disabledExtensions?.includes('connection-manager')) return [];
+        return context.ConnectionManagerRequestService?.getSupportedProfiles?.() ?? [];
+    } catch (error) {
+        console.warn('[ChapterBuilder] Could not list connection profiles.', error);
+        return [];
+    }
+}
+async function testConnectionProfile(kind) {
+    const settings = getSettings();
+    const profileId = kind === 'boundary-assessment' ? settings.boundaryProfileId : settings.summaryProfileId;
+    if (!profileId) {
+        await generateWithConfiguredConnection(kind, 'Reply with exactly: CONNECTION_OK', 'You are a connection test.');
+    } else {
+        await generateWithConfiguredConnection(kind, 'Reply with exactly: CONNECTION_OK', 'You are a connection test.');
+    }
+    notify(`${kind === 'boundary-assessment' ? 'Boundary' : 'Summary'} connection test succeeded.`, 'success');
 }
 
 function getState() {
@@ -704,6 +758,26 @@ async function mountPanel() {
         root?.querySelector('[data-action="close-chapter"]')?.addEventListener('click', () => {
             closeCurrentChapter().then(() => renderPanel()).catch(() => {});
         });
+
+        const summaryProfile = root?.querySelector('[data-setting="summaryProfileId"]');
+        const boundaryProfile = root?.querySelector('[data-setting="boundaryProfileId"]');
+        const profileOptions = getSupportedConnectionProfiles();
+        for (const select of [summaryProfile, boundaryProfile]) {
+            if (!select) continue;
+            select.replaceChildren(new Option('Use current SillyTavern connection', ''));
+            for (const profile of profileOptions) select.add(new Option(`${profile.name} · ${profile.model || profile.api}`, profile.id));
+        }
+        if (summaryProfile) {
+            summaryProfile.value = getSettings().summaryProfileId || '';
+            summaryProfile.addEventListener('change', () => { getSettings().summaryProfileId = summaryProfile.value; context.saveSettingsDebounced(); });
+        }
+        if (boundaryProfile) {
+            boundaryProfile.value = getSettings().boundaryProfileId || '';
+            boundaryProfile.addEventListener('change', () => { getSettings().boundaryProfileId = boundaryProfile.value; context.saveSettingsDebounced(); });
+        }
+        root?.querySelector('[data-action="test-summary-connection"]')?.addEventListener('click', () => testConnectionProfile('summary').catch(error => notify(`Summary connection failed: ${error.message}`, 'error')));
+        root?.querySelector('[data-action="test-boundary-connection"]')?.addEventListener('click', () => testConnectionProfile('boundary-assessment').catch(error => notify(`Boundary connection failed: ${error.message}`, 'error')));
+
         const requestLimit = root?.querySelector('[data-setting="dailyRequestLimit"]');
         if (requestLimit) { requestLimit.value = String(getSettings().dailyRequestLimit); requestLimit.addEventListener('change', () => { getSettings().dailyRequestLimit = Math.max(0, Number.parseInt(requestLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
         const tokenLimit = root?.querySelector('[data-setting="dailyTokenLimit"]');
@@ -804,6 +878,7 @@ function installRuntime() {
             queue,
             getChatToken: currentChatToken,
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
+            generate: generateWithConfiguredConnection,
             onBeforeRequest: ({ kind, prompt, systemPrompt }) => reserveGenerationBudget(kind, prompt, systemPrompt),
             onAfterRequest: (ticket, result) => finishGenerationBudget(ticket, result),
             onStatus: status => {
