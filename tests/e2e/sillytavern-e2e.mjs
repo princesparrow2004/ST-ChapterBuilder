@@ -78,6 +78,17 @@ try {
             ],
         };
 
+        const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
+        summaryEditorButton?.click();
+        const summaryDialog = document.querySelector('.cb-summary-dialog');
+        const summaryTextarea = summaryDialog?.querySelector('textarea');
+        if (summaryTextarea) {
+            summaryTextarea.value = 'A manually edited summary.\nSecond line remains editable.';
+            summaryDialog.querySelector('button[type="submit"]')?.click();
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
+
         const promptChat = transcript.map(message => ({ ...message, extra: { ...message.extra } }));
         let aborted = false;
         await window.chapterBuilderGenerateInterceptor(promptChat, 4096, () => { aborted = true; }, 'normal');
@@ -101,6 +112,7 @@ try {
             extensionPanelMounted: Boolean(document.getElementById('chapterbuilder-panel')),
             lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
             manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
+            editedSummary,
         };
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
@@ -123,6 +135,8 @@ try {
     assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
     assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
+    assert.match(result.editedSummary, /A manually edited summary/);
+    assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
