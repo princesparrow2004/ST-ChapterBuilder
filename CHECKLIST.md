@@ -75,7 +75,7 @@
 - [ ] Define and persist only these normal chapter lifecycle states: `active` (currently receiving messages), `closing` (summary/membership being prepared and validated), and `archived` (original messages excluded from AI context and replaced by the chapter summary). Do not make reopening a normal lifecycle state or normal chapter operation.
 - [ ] Make state transitions atomic or recoverable; never report a chapter as `archived` before its summary is valid, its source membership is saved, and context exclusion is verified.
 - [ ] If closing fails, retain the last valid data and keep original messages in AI context until a safe archive transition can complete; show the failure and allow retry.
-- [ ] Support manual chapter close, split, merge, rename, and scene reassignment. Do not provide a normal reopen operation.
+- [x] Support manual chapter close, split, merge, rename, and scene reassignment. Do not provide a normal reopen operation.
 - [ ] Define what happens to the active scene when a chapter is closed; it must be assigned consistently to an active/new chapter or explicitly included in the chapter being closed.
 - [ ] If an archived chapter's summary is insufficient or needs correction, regenerate or edit its summary while keeping the chapter archived and its original messages excluded from live AI context. Do not restore the full source message range to live context as part of this workflow.
 - [ ] When archived source material or scene summaries are corrected, identify dependent chapter rollups and refresh only the affected summaries in chronological/dependency order; do not reopen the chapter or later chapters.
@@ -102,7 +102,7 @@
 - [ ] Prevent self-interception and recursion: internal scene-detection or summarization requests must be explicitly identified and must not have their target messages stripped by ChapterBuilder's own `generate_interceptor` or context filter.
 - [ ] Ensure internal analysis/summarization calls do not trigger another scene-detection or summarization cycle; use a scoped, reliably cleared internal-call guard rather than a broad persistent bypass.
 - [ ] Verify hook ordering with World Info / Lorebook scanning: determine and document whether archived messages are scanned before context exclusion and whether that behavior can be controlled safely.
-- [ ] Define summary message metadata intentionally, including whether injected summaries should have World Info/Lorebook `scan` disabled or explicitly configured; test the chosen behavior.
+- [x] Define summary message metadata intentionally: injected chapter summaries expose a dedicated `scan` setting (enabled by default) for World Info/Lorebook triggering.
 - [ ] Inspect and document `dryRun` behavior, including token counter and prompt-preview paths that may bypass `generate_interceptor`; disclose and test any preview-versus-real-generation discrepancy.
 - [ ] Verify that prompt previews, token counts, and actual generation do not give contradictory claims about which archived messages are included.
 - [ ] Confirm context exclusion against the actual payload delivered to the backend, not only the visible prompt UI or an intermediate message array.
@@ -134,8 +134,8 @@
 - [ ] Verify Master package/version handling, including the current Master PNG/JSON v2 format if confirmed by source.
 - [ ] Preserve imported characters, lorebooks, world information, assets, and other supported scenario data.
 - [ ] Preserve unknown/unconsumed fields where practical; do not silently strip data during round trips.
-- [ ] Handle ICA/portrait ZIP assets only where the source format actually contains them and the package is valid.
-- [ ] Preserve and process all supported scenario assets and ICA/portrait ZIP contents according to the verified Scenario Importer/Exporter specification, including safe archive/path validation and asset references.
+- [x] Keep ICA execution disabled in ChapterBuilder; do not duplicate avatar/portrait processing. Validate/preserve package metadata only, leaving runtime avatar processing to the standalone ICA extension.
+- [ ] Preserve all supported scenario assets and ICA/portrait ZIP contents according to verified Scenario Importer/Exporter specifications. ChapterBuilder must not execute ICA or unpack/process portrait assets; standalone ICA owns avatar execution.
 - [ ] Treat imported lorebook content—including characters, rules, events, and world data—as input to ChapterBuilder's narrative/entity awareness; do not reinterpret it as conversation messages or automatically fabricate scenes or chapters from it.
 - [ ] Handle scenario assets, portraits, ICA packages, ZIP contents, and other package data as scenario resources to be imported and preserved according to the verified format specification, independently of scene/chapter creation.
 - [ ] Keep scenario import separate from scene/chapter extraction: importing a scenario must not fabricate conversation history.
@@ -152,7 +152,7 @@
 - [ ] Provide a scene/chapter browser with clear active, closing, and archived states.
 - [ ] Let users view original messages from a scene or chapter without changing the transcript.
 - [ ] Show scene summaries, chapter summaries, present characters, and locations.
-- [ ] Provide clear controls for closing chapters, correcting scene boundaries, and requesting archived-summary regeneration.
+- [x] Provide clear controls for closing chapters, correcting scene boundaries, splitting/merging scenes and chapters, reassigning scenes, renaming, editing summaries, and requesting archived-summary regeneration.
 - [ ] Show whether a chapter is actually excluded from AI context; do not rely on an unverified visual status.
 - [ ] Support mobile layouts and narrow screens.
 - [ ] Avoid duplicate event listeners, stale UI, and repeated rendering work.
@@ -188,7 +188,7 @@
 - [ ] Test regenerating an earlier archived chapter's summary while later chapters exist, including downstream summary invalidation and chronological context ordering; verify no chapter is reopened.
 - [ ] Test per-message local detection, adaptive LLM escalation, optional every-message LLM assessment, batching/cache behavior, and configured cost/usage limits.
 - [ ] Test internal summary/detection calls for self-interception, message stripping, and recursive-trigger prevention.
-- [ ] Test World Info/Lorebook scan ordering and the configured scan behavior of injected summaries.
+- [x] Unit-test the configured `scan` value on injected chapter summaries. [ ] Verify actual World Info/Lorebook trigger behavior and scan ordering in a live SillyTavern runtime.
 - [ ] Test and document `dryRun`, token counter, and prompt-preview behavior against actual generation.
 - [ ] Test every supported SillyTavern generation path and document any unsupported path.
 - [ ] Test archived-summary regeneration from stored source-message anchors without restoring source messages to live AI context.
