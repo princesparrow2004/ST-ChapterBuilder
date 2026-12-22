@@ -305,43 +305,58 @@ export function parseSummaryOutput(output) {
 }
 
 export function buildContextChat(chat, state) {
-    const archived = state.chapters.filter(x => x.status === ARCHIVED && x.summary.trim());
+    const archived = state.chapters
+        .filter(x => x.status === ARCHIVED)
+        .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
     if (!archived.length) return chat.slice();
+
     const byAnchor = new Map();
     for (const chapter of archived) {
+        if (typeof chapter.summary !== 'string' || !chapter.summary.trim()) {
+            throw new Error(`Archived chapter "${chapter.title}" has no valid replacement summary.`);
+        }
         for (const item of chapter.messageAnchors) {
             const ref = resolveStoredAnchor(item);
-            if (ref) byAnchor.set(ref.id, chapter);
+            if (!ref) continue;
+            const previous = byAnchor.get(ref.id);
+            if (previous && previous.id !== chapter.id) {
+                throw new Error(`Message anchor "${ref.id}" belongs to multiple archived chapters.`);
+            }
+            byAnchor.set(ref.id, chapter);
         }
     }
+
     const firstIndex = new Map();
     for (let i = 0; i < chat.length; i++) {
         const id = chat[i]?.extra?.chapterBuilderAnchor;
         const chapter = byAnchor.get(id);
         if (chapter && !firstIndex.has(chapter.id)) firstIndex.set(chapter.id, i);
     }
+
+    // A prompt path can omit a transcript item (for example, the last item
+    // during a swipe). Keep every archived summary represented regardless.
     const insertAt = new Map();
     for (const chapter of archived) {
-        const index = firstIndex.get(chapter.id);
-        if (index !== undefined) insertAt.set(index, chapter);
+        const index = firstIndex.get(chapter.id) ?? 0;
+        const list = insertAt.get(index) ?? [];
+        list.push(chapter);
+        insertAt.set(index, list);
     }
+
     const result = [];
-    for (let i = 0; i < chat.length; i++) {
-        const message = chat[i];
-        const chapter = byAnchor.get(message?.extra?.chapterBuilderAnchor);
-        if (!chapter) {
-            result.push(message);
-            continue;
-        }
-        if (insertAt.get(i) === chapter) {
+    for (let i = 0; i <= chat.length; i++) {
+        for (const chapter of insertAt.get(i) ?? []) {
             result.push({
                 name: 'Chapter Summary',
                 is_user: false,
                 is_system: true,
-                mes: `[Archived Chapter: ${chapter.title}]\n${chapter.summary}`,
+                mes: `[Archived Chapter: ${chapter.title}]\\n${chapter.summary}`,
                 extra: { chapterBuilderInjectedSummary: chapter.id, scan: false },
             });
         }
+        if (i === chat.length) break;
+        const message = chat[i];
+        if (!byAnchor.has(message?.extra?.chapterBuilderAnchor)) result.push(message);
     }
     return result;
 }
