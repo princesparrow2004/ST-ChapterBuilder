@@ -566,7 +566,7 @@ globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize,
         }
         const archived = state.chapters.filter(chapter => chapter.status === ARCHIVED);
         if (!archived.length) return;
-        const replacement = buildContextChat(chat, state);
+        const replacement = buildContextChat(chat, state, context.name2 || 'Assistant');
         chat.splice(0, chat.length, ...replacement);
     } catch (error) {
         console.error('[ChapterBuilder] Context replacement could not be verified; blocking generation to prevent archived-message leakage.', error);
