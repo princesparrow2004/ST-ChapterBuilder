@@ -18,6 +18,7 @@ import {
 } from './src/core.js';
 import { SerialQueue } from './src/queue.js';
 import { createSummarizer } from './src/summarizer.js';
+import { buildNarrativeHints, extractScenarioContext } from './src/scenario.js';
 
 const EXTENSION_SETTINGS_KEY = 'chapterBuilder';
 const DEFAULT_SETTINGS = Object.freeze({
@@ -156,6 +157,35 @@ async function ensureChatInitialized() {
     renderPanel();
 }
 
+function getScenarioHints() {
+    const context = getContext();
+    const characters = Array.isArray(context.characters) ? context.characters : [];
+    const cards = [];
+    const characterIndex = Number(context.characterId);
+    if (Number.isInteger(characterIndex) && characterIndex >= 0 && characters[characterIndex]) {
+        cards.push(characters[characterIndex]);
+    }
+    if (context.character && !cards.includes(context.character)) cards.push(context.character);
+
+    const group = Array.isArray(context.groups)
+        ? context.groups.find(item => String(item.id) === String(context.groupId))
+        : null;
+    for (const member of group?.members ?? []) {
+        const card = characters.find(item => item?.avatar === member || item?.name === member);
+        if (card && !cards.includes(card)) cards.push(card);
+    }
+
+    const hints = [];
+    for (const card of cards) {
+        try {
+            hints.push(buildNarrativeHints(extractScenarioContext(card), 1800));
+        } catch (error) {
+            console.debug('[ChapterBuilder] Character scenario metadata could not be normalized.', error);
+        }
+    }
+    return hints.filter(Boolean).join('\\n').slice(0, 2400);
+}
+
 function shouldRunAssessment(localResult, settings) {
     if (settings.assessmentMode === 'every-message') return true;
     if (settings.assessmentMode === 'adaptive') return Boolean(localResult.needsAssessment);
@@ -247,7 +277,7 @@ async function handleNewMessage() {
     const settings = getSettings();
     if (settings.automaticDetection && previousMessage && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
         try {
-            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token);
+            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token, getScenarioHints());
             if (llmBoundary) boundary = {
                 scene: Boolean(llmBoundary.scene),
                 chapter: Boolean(llmBoundary.chapter),
