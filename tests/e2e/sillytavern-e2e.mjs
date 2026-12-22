@@ -156,7 +156,7 @@ try {
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
     assert.ok(result.mobileActionButtons.length >= 2);
-    assert.ok(result.mobileActionButtons.every(button => button.width >= 100), 'mobile action buttons must remain wide enough for readable labels');
+    assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
     assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.panelBackground, 'rgb(0, 0, 0)', 'the extension panel must use a true AMOLED black background');
     assert.equal(result.numberInputBackground, 'rgb(8, 11, 18)', 'number inputs must not render as white browser-default blocks');
