@@ -11,6 +11,7 @@ page.on('pageerror', error => errors.push(error.message));
 
 try {
     await page.goto('http://127.0.0.1:8000', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.setViewportSize({ width: 393, height: 852 });
     await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext), { timeout: 60_000 });
 
     const result = await page.evaluate(async (settingsHtml) => {
@@ -114,6 +115,13 @@ try {
             lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
             manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
             editedSummary,
+            mobileActionButtons: [...(document.querySelector('[data-chapter-list] .cb-actions')?.querySelectorAll('button') ?? [])].map(button => ({
+                label: button.textContent,
+                width: Math.round(button.getBoundingClientRect().width),
+                whiteSpace: getComputedStyle(button).whiteSpace,
+                overflowWrap: getComputedStyle(button).overflowWrap,
+            })),
+            mobileActionLayout: getComputedStyle(document.querySelector('[data-chapter-list] .cb-actions')).display,
         };
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
@@ -138,6 +146,10 @@ try {
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
     assert.match(result.editedSummary, /A manually edited summary/);
     assert.match(result.editedSummary, /Second line remains editable/);
+    assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
+    assert.ok(result.mobileActionButtons.length >= 2);
+    assert.ok(result.mobileActionButtons.every(button => button.width >= 100), 'mobile action buttons must remain wide enough for readable labels');
+    assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
