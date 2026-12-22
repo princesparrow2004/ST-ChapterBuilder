@@ -54,7 +54,7 @@
 @media (max-width: 600px) {
     .chapterbuilder-settings .cb-actions {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr);
         align-items: stretch;
     }
     .chapterbuilder-settings .cb-actions button {
@@ -68,4 +68,107 @@
     .chapterbuilder-settings .cb-actions {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+
+/* AMOLED black surfaces with high-contrast blue controls and orange status accents. */
+#chapterbuilder-panel.chapterbuilder-settings {
+    color-scheme: dark;
+    color: #f2f5fa;
+    background: #000;
+    --cb-bg: #000;
+    --cb-surface: #080b12;
+    --cb-raised: #101722;
+    --cb-border: #24364d;
+    --cb-blue: #168cff;
+    --cb-blue-hover: #39a3ff;
+    --cb-orange: #ff9d2e;
+    --cb-text: #f2f5fa;
+    --cb-muted: #aab7c8;
+    padding: 0.35rem;
+    border: 1px solid #17263a;
+    border-radius: 0.55rem;
+}
+#chapterbuilder-panel .inline-drawer,
+#chapterbuilder-panel .inline-drawer-content {
+    color: var(--cb-text);
+    background: #000;
+}
+#chapterbuilder-panel .inline-drawer-header {
+    color: var(--cb-text);
+    background: #080b12;
+    border-bottom: 1px solid var(--cb-border);
+}
+#chapterbuilder-panel button,
+#chapterbuilder-panel input:not([type="checkbox"]),
+#chapterbuilder-panel select,
+#chapterbuilder-panel textarea {
+    color: var(--cb-text) !important;
+    background-color: var(--cb-surface) !important;
+    border: 1px solid var(--cb-border) !important;
+    border-radius: 0.4rem;
+}
+#chapterbuilder-panel input::placeholder,
+#chapterbuilder-panel textarea::placeholder {
+    color: var(--cb-muted) !important;
+    opacity: 1;
+}
+#chapterbuilder-panel input[type="checkbox"] {
+    accent-color: var(--cb-blue);
+}
+#chapterbuilder-panel button {
+    min-height: 2.45rem;
+    border-color: #176fc0 !important;
+    color: #eaf4ff !important;
+    background: #071a2d !important;
+}
+#chapterbuilder-panel button:active,
+#chapterbuilder-panel button:focus-visible,
+#chapterbuilder-panel button:hover {
+    border-color: var(--cb-blue-hover) !important;
+    background: #0d2b49 !important;
+}
+#chapterbuilder-panel button:disabled {
+    color: #8190a3 !important;
+    background: #090d13 !important;
+    border-color: #263241 !important;
+}
+#chapterbuilder-panel .cb-chapter {
+    color: var(--cb-text);
+    background: #05080d;
+    border-color: #24466b;
+}
+#chapterbuilder-panel .cb-scene {
+    border-left-color: var(--cb-blue);
+    background: #03070c;
+}
+#chapterbuilder-panel .cb-state {
+    color: #ffd6a3;
+    background: #38200a;
+    border: 1px solid #a85d13;
+}
+#chapterbuilder-panel .cb-state-archived {
+    color: #a9d7ff;
+    background: #071e33;
+    border-color: #176fc0;
+}
+#chapterbuilder-panel .cb-state-closing {
+    color: #ffe0b8;
+}
+#chapterbuilder-panel .cb-meta,
+#chapterbuilder-panel .cb-footnote,
+#chapterbuilder-panel .cb-scene small {
+    color: var(--cb-muted);
+}
+#chapterbuilder-panel .cb-summary-dialog {
+    color: var(--cb-text) !important;
+    background: #000 !important;
+    border-color: var(--cb-blue) !important;
+}
+#chapterbuilder-panel .cb-summary-dialog h3 {
+    color: var(--cb-text);
+}
+#chapterbuilder-panel .cb-summary-dialog textarea {
+    color: var(--cb-text) !important;
+    background: #080b12 !important;
 }

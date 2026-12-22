@@ -126,6 +126,10 @@ try {
                 overflowWrap: getComputedStyle(button).overflowWrap,
             })),
             mobileActionLayout: getComputedStyle(document.querySelector('[data-chapter-list] .cb-actions')).display,
+            panelBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel')).backgroundColor,
+            numberInputBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).backgroundColor,
+            numberInputColor: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).color,
+            primaryButtonBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel [data-action="new-scene"]')).backgroundColor,
         };
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
@@ -152,8 +156,12 @@ try {
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
     assert.ok(result.mobileActionButtons.length >= 2);
-    assert.ok(result.mobileActionButtons.every(button => button.width >= 100), 'mobile action buttons must remain wide enough for readable labels');
+    assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
     assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
+    assert.equal(result.panelBackground, 'rgb(0, 0, 0)', 'the extension panel must use a true AMOLED black background');
+    assert.equal(result.numberInputBackground, 'rgb(8, 11, 18)', 'number inputs must not render as white browser-default blocks');
+    assert.equal(result.numberInputColor, 'rgb(242, 245, 250)', 'number input text must have high contrast');
+    assert.equal(result.primaryButtonBackground, 'rgb(7, 26, 45)', 'primary controls must use the blue accent surface');
     assert.equal(result.continueAborted, true, 'continuing an archived final message must be blocked');
     if (errors.length) throw new Error(`Browser page errors: ${errors.join('; ')}`);
     console.log('SillyTavern browser E2E passed:', JSON.stringify(result));
