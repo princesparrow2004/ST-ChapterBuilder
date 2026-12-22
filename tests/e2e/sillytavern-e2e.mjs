@@ -128,6 +128,7 @@ try {
             await new Promise(resolve => setTimeout(resolve, 20));
         }
         const editedSummary = context.chatMetadata.stChapterBuilder.chapters[0]?.summary ?? '';
+        const manualControlsBeforeDelete = [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent);
         window.confirm = () => true;
         const deleteSummaryButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Delete chapter summary');
         deleteSummaryButton?.click();
@@ -208,7 +209,8 @@ try {
             summaryMarker: promptChat[0]?.extra?.chapterBuilderInjectedSummary ?? null,
             extensionPanelMounted: Boolean(document.getElementById('chapterbuilder-panel')),
             lorebookScanToggleDefault: document.querySelector('[data-setting="chapterSummaryScan"]')?.checked ?? null,
-            manualControls: [...(document.querySelector('[data-chapter-list]')?.querySelectorAll('button') ?? [])].map(button => button.textContent),
+            manualControls: manualControlsBeforeDelete,
+            summaryDeleted,
             editedSummary,
             mobileActionButtons: [...(document.querySelector('[data-chapter-list] .cb-actions')?.querySelectorAll('button') ?? [])].map(button => ({
                 label: button.textContent,
