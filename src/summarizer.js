@@ -12,6 +12,7 @@ export function createSummarizer({
     onStatus = () => {},
     onBeforeRequest = () => null,
     onAfterRequest = () => {},
+    generate = (kind, prompt, systemPrompt) => getContext().generateRaw({ systemPrompt, prompt }),
 }) {
     let internalCallDepth = 0;
 
@@ -44,7 +45,7 @@ export function createSummarizer({
     async function generateSummary(prompt, chatToken, systemPrompt = SYSTEM_PROMPT) {
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before the internal summary call.');
-            const result = await getContext().generateRaw({ systemPrompt, prompt });
+            const result = await generate(kind, prompt, systemPrompt);
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed while the internal summary call was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             return parseSummaryOutput(text);
