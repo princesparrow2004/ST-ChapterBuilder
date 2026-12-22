@@ -64,6 +64,37 @@ function getSettings() {
     return settings;
 }
 
+
+function reserveGenerationBudget(kind, prompt, systemPrompt = '') {
+    const settings = getSettings();
+    const usage = settings.usage;
+    const inputTokens = Math.max(1, Math.ceil((String(prompt ?? '').length + String(systemPrompt ?? '').length) / 4));
+    if (settings.dailyRequestLimit > 0 && usage.requests >= settings.dailyRequestLimit) {
+        throw new Error(`Daily ChapterBuilder request limit reached (${settings.dailyRequestLimit}). Increase the limit or wait for the daily reset.`);
+    }
+    if (settings.dailyTokenLimit > 0 && usage.estimatedTokens + inputTokens > settings.dailyTokenLimit) {
+        throw new Error(`Daily ChapterBuilder token limit would be exceeded (${settings.dailyTokenLimit}).`);
+    }
+    usage.requests++;
+    usage.estimatedTokens += inputTokens;
+    usage.byKind ??= {};
+    usage.byKind[kind] = (usage.byKind[kind] ?? 0) + 1;
+    usage.lastOperation = kind;
+    usage.lastRequestAt = Date.now();
+    getContext().saveSettingsDebounced();
+    return { inputTokens, startedAt: Date.now(), kind };
+}
+function finishGenerationBudget(ticket, result) {
+    if (!ticket) return;
+    const settings = getSettings();
+    const output = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
+    const outputTokens = Math.max(0, Math.ceil(String(output).length / 4));
+    settings.usage.estimatedTokens += outputTokens;
+    settings.usage.lastOutputTokens = outputTokens;
+    settings.usage.lastLatencyMs = Date.now() - ticket.startedAt;
+    getContext().saveSettingsDebounced();
+}
+
 function getState() {
     const metadata = getContext().chatMetadata;
     if (!metadata || typeof metadata !== 'object') return createEmptyState();
@@ -524,6 +555,9 @@ function renderPanel() {
     const list = root.querySelector('[data-chapter-list]');
     const status = root.querySelector('[data-status]');
     if (!list || !status) return;
+    const usage = getSettings().usage;
+    const usageLabel = root.querySelector('[data-usage-status]');
+    if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens`;
     status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'}`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
@@ -770,6 +804,8 @@ function installRuntime() {
             queue,
             getChatToken: currentChatToken,
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
+            onBeforeRequest: ({ kind, prompt, systemPrompt }) => reserveGenerationBudget(kind, prompt, systemPrompt),
+            onAfterRequest: (ticket, result) => finishGenerationBudget(ticket, result),
             onStatus: status => {
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
