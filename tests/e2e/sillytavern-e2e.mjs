@@ -187,7 +187,11 @@ try {
         return output;
     }, { settingsHtml: settingsTemplate, styles: extensionStyles });
 
-    console.log('PRIMARY_TOOLBAR_METRICS', JSON.stringify({ width: result.toolbarWidth, columns: result.toolbarColumns, buttons: result.toolbarButtons, status: result.initialStatusText }));
+    await page.setViewportSize({ width: 320, height: 852 });
+    const narrowToolbarColumns = await page.locator('#chapterbuilder-panel .cb-toolbar')
+        .evaluate(toolbar => getComputedStyle(toolbar).gridTemplateColumns);
+    assert.equal(narrowToolbarColumns.split(' ').length, 1, 'the toolbar must fall back to one column at 340px and below');
+
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
     assert.equal(result.promptMessages.length, 2, 'two archived messages must collapse to one summary plus the active message');
