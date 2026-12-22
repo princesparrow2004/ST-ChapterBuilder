@@ -2,7 +2,15 @@ import { ARCHIVED, CLOSING, parseSummaryOutput, resolveStoredAnchor } from './co
 
 const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied transcript. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return a JSON object with string fields title and summary.';
 
-export function createSummarizer({ getContext, getState, setState, queue, isCurrentChat, onStatus = () => {} }) {
+export function createSummarizer({
+    getContext,
+    getState,
+    setState,
+    queue,
+    getChatToken = () => null,
+    isCurrentChat = () => true,
+    onStatus = () => {},
+}) {
     let internalCallDepth = 0;
 
     async function withInternalCallGuard(task) {
@@ -18,8 +26,9 @@ export function createSummarizer({ getContext, getState, setState, queue, isCurr
         return internalCallDepth > 0;
     }
 
-    async function summarizeAnchors(anchorRefs, label) {
+    async function summarizeAnchors(anchorRefs, label, chatToken) {
         return withInternalCallGuard(async () => {
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before summary source retrieval.');
             const context = getContext();
             const chat = context.chat;
             const messagesById = new Map();
@@ -27,34 +36,39 @@ export function createSummarizer({ getContext, getState, setState, queue, isCurr
                 const id = message?.extra?.chapterBuilderAnchor;
                 if (typeof id === 'string') messagesById.set(id, message);
             }
+
+            // Source text is read from the live SillyTavern transcript by stable
+            // anchors. It is never copied into extension metadata.
             const source = [];
             for (const item of anchorRefs) {
                 const ref = resolveStoredAnchor(item);
                 const message = ref ? messagesById.get(ref.id) : null;
-                if (message) {
-                    source.push({
-                        role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
-                        text: String(message.mes ?? ''),
-                    });
-                }
+                if (!message) throw new Error(`A source message anchor could not be resolved: ${ref?.id ?? 'invalid anchor'}`);
+                source.push({
+                    role: message.is_user ? 'User' : message.is_system ? 'System' : (message.name || 'Character'),
+                    text: String(message.mes ?? ''),
+                });
             }
             if (!source.length) throw new Error('No source messages could be resolved from the current SillyTavern transcript.');
-            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\n\n');
-            const prompt = `Create a continuity summary for ${label}.\n\nSOURCE TRANSCRIPT (chronological):\n${transcript}\n\nReturn JSON only: {"title":"...","summary":"..."}`;
+            const transcript = source.map((message, index) => `[${index + 1}] ${message.role}: ${message.text}`).join('\\n\\n');
+            const prompt = `Create a continuity summary for ${label}.\\n\\nSOURCE TRANSCRIPT (chronological):\\n${transcript}\\n\\nReturn JSON only: {"title":"...","summary":"..."}`;
             const result = await context.generateRaw({ systemPrompt: SYSTEM_PROMPT, prompt });
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed while summary generation was running.');
             const text = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
             return parseSummaryOutput(text);
         });
     }
 
     async function summarizeScene(sceneId) {
+        const chatToken = getChatToken();
         return queue.enqueue(async () => {
+            if (!isCurrentChat(chatToken)) return null;
             const state = getState();
             const scene = state.scenes.find(x => x.id === sceneId);
             if (!scene || !scene.messageAnchors.length) return null;
             onStatus({ type: 'scene-summary-start', id: sceneId });
-            const result = await summarizeAnchors(scene.messageAnchors, `scene "${scene.title}"`);
-            if (!isCurrentChat()) return null;
+            const result = await summarizeAnchors(scene.messageAnchors, `scene "${scene.title}"`, chatToken);
+            if (!isCurrentChat(chatToken)) return null;
             const latest = getState();
             const target = latest.scenes.find(x => x.id === sceneId);
             if (!target) return null;
@@ -68,7 +82,9 @@ export function createSummarizer({ getContext, getState, setState, queue, isCurr
     }
 
     async function summarizeChapter(chapterId, { archivedRegeneration = false } = {}) {
+        const chatToken = getChatToken();
         return queue.enqueue(async () => {
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before chapter summary work began.');
             const initial = getState();
             const chapter = initial.chapters.find(x => x.id === chapterId);
             if (!chapter) throw new Error('Chapter not found.');
@@ -77,8 +93,8 @@ export function createSummarizer({ getContext, getState, setState, queue, isCurr
             const anchors = [...chapter.messageAnchors];
             if (!anchors.length) throw new Error('The chapter has no source message anchors.');
             onStatus({ type: archivedRegeneration ? 'chapter-regeneration-start' : 'chapter-summary-start', id: chapterId });
-            const result = await summarizeAnchors(anchors, `chapter "${chapter.title}"`);
-            if (!isCurrentChat()) return null;
+            const result = await summarizeAnchors(anchors, `chapter "${chapter.title}"`, chatToken);
+            if (!isCurrentChat(chatToken)) return null;
             const latest = getState();
             const target = latest.chapters.find(x => x.id === chapterId);
             if (!target) return null;
@@ -94,5 +110,43 @@ export function createSummarizer({ getContext, getState, setState, queue, isCurr
         }, { key: `chapter:${chapterId}` });
     }
 
-    return { summarizeScene, summarizeChapter, isInternalCall };
+    async function assessBoundary(message, previousMessage) {
+        return withInternalCallGuard(async () => {
+            const context = getContext();
+            const prompt = [
+                'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
+                'Return JSON only: {"scene": boolean, "chapter": boolean, "reason": string, "confidence": number}.',
+                'A chapter boundary must also be a scene boundary. Be conservative; ordinary movement or dialogue is not automatically a scene change.',
+                'PREVIOUS MESSAGE:',
+                String(previousMessage?.mes ?? '').slice(-2500),
+                'CURRENT MESSAGE:',
+                String(message?.mes ?? '').slice(0, 4000),
+            ].join('\\n\\n');
+            const result = await context.generateRaw({
+                systemPrompt: 'You are a conservative narrative continuity classifier.',
+                prompt,
+            });
+            const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
+            const clean = String(raw)
+                .replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '')
+                .replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '')
+                .trim();
+            const match = clean.match(/\\{[\\s\\S]*\\}/);
+            if (!match) throw new Error('Boundary assessment returned no JSON object.');
+            const parsed = JSON.parse(match[0]);
+            if (typeof parsed.scene !== 'boolean' || typeof parsed.chapter !== 'boolean') {
+                throw new Error('Boundary assessment schema is invalid.');
+            }
+            return {
+                scene: parsed.scene || parsed.chapter,
+                chapter: parsed.chapter,
+                reason: typeof parsed.reason === 'string' ? parsed.reason : '',
+                confidence: Number.isFinite(Number(parsed.confidence))
+                    ? Math.max(0, Math.min(1, Number(parsed.confidence)))
+                    : 0,
+            };
+        });
+    }
+
+    return { summarizeScene, summarizeChapter, assessBoundary, isInternalCall, withInternalCallGuard };
 }
