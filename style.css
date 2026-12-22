@@ -17,3 +17,6 @@
     .chapterbuilder-settings .cb-setting { align-items: flex-start; flex-direction: column; }
     .chapterbuilder-settings .cb-setting select { max-width: 100%; width: 100%; }
 }
+.chapterbuilder-settings .cb-scene { margin: 0.5rem 0 0.5rem 0.65rem; padding: 0.45rem 0.55rem; border-left: 2px solid var(--SmartThemeBorderColor); }
+.chapterbuilder-settings .cb-scene p { margin: 0.25rem 0; white-space: pre-wrap; }
+.chapterbuilder-settings .cb-scene small { display: block; opacity: 0.7; line-height: 1.35; }
