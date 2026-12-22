@@ -169,6 +169,7 @@ try {
         return output;
     }, { settingsHtml: settingsTemplate, styles: extensionStyles });
 
+    console.log('PRIMARY_TOOLBAR_METRICS', JSON.stringify({ width: result.toolbarWidth, columns: result.toolbarColumns, buttons: result.toolbarButtons, status: result.initialStatusText }));
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
     assert.equal(result.promptMessages.length, 2, 'two archived messages must collapse to one summary plus the active message');
