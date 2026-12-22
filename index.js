@@ -636,8 +636,12 @@ export function onEnable() {
     reconcileCurrentChat().catch(error => console.error('[ChapterBuilder] Re-enable reconciliation failed.', error));
 }
 
-export function onClean() {
+export async function onClean() {
     const context = getContext();
     if (context.chatMetadata) delete context.chatMetadata[STATE_KEY];
-    return context.saveMetadata();
+    for (const message of context.chat ?? []) {
+        if (message?.extra && typeof message.extra === 'object') delete message.extra.chapterBuilderAnchor;
+    }
+    await context.saveChat();
+    await context.saveMetadata();
 }
