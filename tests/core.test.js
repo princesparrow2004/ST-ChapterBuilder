@@ -109,6 +109,8 @@ test('ambiguous fingerprint recovery does not guess between identical transcript
     const chat = fixtureChat(['same', 'same']);
     chat[0].send_date = 'same-date';
     chat[1].send_date = 'same-date';
+    chat[1].name = chat[0].name;
+    chat[1].is_user = chat[0].is_user;
     ensureMessageAnchors(chat, (() => { let i = 0; return () => `generated-${++i}`; })());
     const fingerprint = fingerprintMessage(chat[0]);
     const state = createEmptyState();
