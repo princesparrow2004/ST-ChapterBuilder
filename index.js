@@ -15,6 +15,8 @@ import {
     normalizeState,
     reconcileState,
     closeScene,
+    renameChapter, renameScene, editChapterSummary, editSceneSummary,
+    reassignScene, splitSceneAtAnchor, mergeScenes, splitChapterBeforeScene, mergeChapters,
 } from './src/core.js';
 import { SerialQueue } from './src/queue.js';
 import { createSummarizer } from './src/summarizer.js';
@@ -27,6 +29,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     assessmentMode: 'adaptive',
     maxAssessmentsPerHour: 8,
     confirmBoundaries: false,
+    chapterSummaryScan: true,
 });
 const EXTENSION_FOLDER = 'third-party/ST-ChapterBuilder';
 
@@ -392,6 +395,29 @@ async function regenerateArchivedChapter(chapterId) {
     }
 }
 
+async function persistManualChanges(state, { refreshScenes = [], refreshChapters = [] } = {}) {
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    for (const sceneId of refreshScenes) {
+        runtime.summarizer.summarizeScene(sceneId).catch(error => notify(`Scene summary refresh failed: ${error.message}`, 'warning'));
+    }
+    for (const chapter of state.chapters.filter(item => item.status === ARCHIVED && (refreshChapters.includes(item.id) || item.summaryStale))) {
+        runtime.summarizer.summarizeChapter(chapter.id, { archivedRegeneration: true }).catch(error => {
+            notify(`Archived summary refresh failed; previous summary retained: ${error.message}`, 'warning');
+        });
+    }
+    renderPanel();
+}
+function addAction(parent, label, action, disabled = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'menu_button';
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener('click', () => Promise.resolve().then(action).catch(error => notify(error.message, 'error')));
+    parent.append(button);
+    return button;
+}
 function renderPanel() {
     const root = document.getElementById('chapterbuilder-panel');
     if (!root) return;
@@ -415,7 +441,31 @@ function renderPanel() {
         const summary = document.createElement('p');
         summary.textContent = chapter.summary || 'No chapter summary yet.';
         item.append(heading, summary);
-        for (const sceneId of chapter.sceneIds) {
+        const chapterActions = document.createElement('div');
+        chapterActions.className = 'cb-actions';
+        addAction(chapterActions, 'Rename chapter', async () => {
+            const value = globalThis.prompt?.('Chapter title', chapter.title);
+            if (value === null || value === undefined) return;
+            renameChapter(getState(), chapter.id, value);
+            await persistManualChanges(getState());
+        });
+        addAction(chapterActions, 'Edit chapter summary', async () => {
+            const value = globalThis.prompt?.('Chapter summary', chapter.summary || '');
+            if (value === null || value === undefined) return;
+            editChapterSummary(getState(), chapter.id, value);
+            await persistManualChanges(getState());
+        });
+        if (chapter.status === ARCHIVED) {
+            addAction(chapterActions, 'Regenerate summary', () => regenerateArchivedChapter(chapter.id));
+            const previous = state.chapters[state.chapters.indexOf(chapter) - 1];
+            if (previous?.status === ARCHIVED) addAction(chapterActions, 'Merge with previous chapter', async () => {
+                const next = mergeChapters(getState(), chapter.id, previous.id);
+                await persistManualChanges(getState(), { refreshChapters: [next.id] });
+            });
+        }
+        item.append(chapterActions);
+        for (let sceneIndex = 0; sceneIndex < chapter.sceneIds.length; sceneIndex++) {
+            const sceneId = chapter.sceneIds[sceneIndex];
             const scene = state.scenes.find(entry => entry.id === sceneId);
             if (!scene) continue;
             const sceneItem = document.createElement('div');
@@ -436,30 +486,60 @@ function renderPanel() {
             sceneDetails.textContent = detailParts.join(' · ');
             sceneItem.append(sceneTitle, sceneText);
             if (detailParts.length) sceneItem.append(sceneDetails);
+            const sceneActions = document.createElement('div');
+            sceneActions.className = 'cb-actions';
+            addAction(sceneActions, 'Rename scene', async () => {
+                const value = globalThis.prompt?.('Scene title', scene.title);
+                if (value === null || value === undefined) return;
+                renameScene(getState(), scene.id, value);
+                await persistManualChanges(getState());
+            });
+            addAction(sceneActions, 'Edit scene summary', async () => {
+                const value = globalThis.prompt?.('Scene summary', scene.summary || '');
+                if (value === null || value === undefined) return;
+                editSceneSummary(getState(), scene.id, value);
+                await persistManualChanges(getState());
+            });
+            if (scene.messageAnchors.length > 1) addAction(sceneActions, 'Split scene', async () => {
+                const answer = globalThis.prompt?.(`Start the new scene at message number 2–${scene.messageAnchors.length} (within this scene)`, '2');
+                if (answer === null || answer === undefined) return;
+                const position = Number.parseInt(answer, 10);
+                if (!Number.isInteger(position) || position < 2 || position > scene.messageAnchors.length) throw new Error('Enter a valid message number within this scene.');
+                const firstAnchor = scene.messageAnchors[position - 1];
+                const next = splitSceneAtAnchor(getState(), scene.id, typeof firstAnchor === 'string' ? firstAnchor : firstAnchor.id);
+                await persistManualChanges(getState(), { refreshScenes: [scene.id, next.id], refreshChapters: [chapter.id] });
+            });
+            if (sceneIndex > 0) {
+                addAction(sceneActions, 'Merge with previous scene', async () => {
+                    const previousSceneId = chapter.sceneIds[sceneIndex - 1];
+                    const merged = mergeScenes(getState(), scene.id, previousSceneId);
+                    await persistManualChanges(getState(), { refreshScenes: [merged.id], refreshChapters: [chapter.id] });
+                });
+                addAction(sceneActions, 'Split chapter before this scene', async () => {
+                    const next = splitChapterBeforeScene(getState(), chapter.id, scene.id);
+                    await persistManualChanges(getState(), { refreshChapters: [chapter.id, next.id] });
+                }, chapter.status === 'closing');
+            }
+            addAction(sceneActions, 'Reassign scene', async () => {
+                const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
+                if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
+                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\n');
+                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:\n${choices}`, '1');
+                if (answer === null || answer === undefined) return;
+                const selected = candidates[Number.parseInt(answer, 10) - 1];
+                if (!selected) throw new Error('Choose a valid destination number.');
+                reassignScene(getState(), scene.id, selected.id);
+                await persistManualChanges(getState(), { refreshChapters: [chapter.id, selected.id] });
+            });
+            sceneItem.append(sceneActions);
             item.append(sceneItem);
         }
         if (chapter.status === 'closing') {
-            const retry = document.createElement('button');
-            retry.type = 'button';
-            retry.className = 'menu_button';
-            retry.textContent = 'Retry archive';
-            retry.addEventListener('click', () => {
-                runtime.summarizer.summarizeChapter(chapter.id).then(() => renderPanel()).catch(error => notify(error.message, 'error'));
-            });
-            item.append(retry);
-        }
-        if (chapter.status === ARCHIVED) {
-            const regenerate = document.createElement('button');
-            regenerate.type = 'button';
-            regenerate.className = 'menu_button';
-            regenerate.textContent = 'Regenerate summary';
-            regenerate.addEventListener('click', () => regenerateArchivedChapter(chapter.id));
-            item.append(regenerate);
+            addAction(item, 'Retry archive', () => runtime.summarizer.summarizeChapter(chapter.id).then(renderPanel));
         }
         list.append(item);
     }
 }
-
 async function mountPanel() {
     const context = getContext();
     const container = document.getElementById('extensions_settings2');
@@ -499,6 +579,14 @@ async function mountPanel() {
             budget.addEventListener('change', () => {
                 getSettings().maxAssessmentsPerHour = Math.max(0, Math.min(60, Number.parseInt(budget.value, 10) || 0));
                 budget.value = String(getSettings().maxAssessmentsPerHour);
+                context.saveSettingsDebounced();
+            });
+        }
+        const scan = root?.querySelector('[data-setting="chapterSummaryScan"]');
+        if (scan) {
+            scan.checked = getSettings().chapterSummaryScan !== false;
+            scan.addEventListener('change', () => {
+                getSettings().chapterSummaryScan = scan.checked;
                 context.saveSettingsDebounced();
             });
         }
@@ -601,7 +689,7 @@ globalThis.chapterBuilderGenerateInterceptor = async function(chat, contextSize,
             return;
         }
 
-        const replacement = buildContextChat(chat, state, context.name2 || 'Assistant');
+        const replacement = buildContextChat(chat, state, context.name2 || 'Assistant', getSettings().chapterSummaryScan !== false);
         chat.splice(0, chat.length, ...replacement);
     } catch (error) {
         console.error('[ChapterBuilder] Context replacement could not be verified; blocking generation to prevent archived-message leakage.', error);
