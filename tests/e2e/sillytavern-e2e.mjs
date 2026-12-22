@@ -83,6 +83,15 @@ try {
             drawerContent.style.width = '100%';
         }
 
+        const sceneStyleFixture = document.createElement('div');
+        sceneStyleFixture.className = 'cb-scene';
+        sceneStyleFixture.textContent = 'Scene divider style fixture';
+        mountedPanel?.querySelector('[data-chapter-list]')?.append(sceneStyleFixture);
+        const sceneDividerStyle = sceneStyleFixture.isConnected ? {
+            borderLeftWidth: getComputedStyle(sceneStyleFixture).borderLeftWidth,
+            marginLeft: getComputedStyle(sceneStyleFixture).marginLeft,
+        } : null;
+
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -160,6 +169,7 @@ try {
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
             summaryDialogStyles,
+            sceneDividerStyle,
             continueAborted,
             interceptorLoaded: typeof window.chapterBuilderGenerateInterceptor === 'function',
             aborted,
@@ -215,6 +225,7 @@ try {
     assert.ok(toolbarWidths['close-chapter'] >= result.toolbarWidth * 0.9, 'Archive current chapter must span the full toolbar width');
     assert.match(result.toolbarButtons.find(button => button.action === 'close-chapter').gridColumn, /1 \/ -1/, 'archive action must span both grid columns');
     assert.ok(result.toolbarButtons.every(button => button.whiteSpace === 'normal'), 'primary toolbar labels must wrap normally');
+    assert.deepEqual(result.sceneDividerStyle, { borderLeftWidth: '0px', marginLeft: '0px' }, 'scene cards must not draw a vertical divider between chapter cards');
     assert.deepEqual(result.summaryDialogStyles, {
         background: 'rgb(0, 0, 0)',
         borderColor: 'rgb(22, 140, 255)',
