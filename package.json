@@ -1,0 +1,12 @@
+{
+  "name": "st-chapterbuilder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scene and chapter organization for SillyTavern with archived-summary context replacement.",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check src/core.js && node --check src/queue.js && node --check src/summarizer.js"
+  },
+  "engines": { "node": ">=20" }
+}
