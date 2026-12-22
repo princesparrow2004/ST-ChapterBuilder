@@ -523,6 +523,8 @@ export function editSceneSummary(state, sceneId, summary) {
     const clean = String(summary ?? '').trim();
     if (!clean) throw new Error('A scene summary cannot be empty.');
     scene.summary = clean;
+    const chapter = state.chapters.find(item => item.id === scene.chapterId);
+    if (chapter?.status === ARCHIVED) touchChapterSummary(chapter);
     scene.updatedAt = state.updatedAt = Date.now();
     return scene;
 }
@@ -650,4 +652,25 @@ export function mergeChapters(state, sourceChapterId, targetChapterId) {
     state.chapters = state.chapters.filter(item => item.id !== later.id);
     state.updatedAt = Date.now();
     return earlier;
+}
+
+
+export function deleteSceneSummary(state, sceneId) {
+    const scene = requireScene(state, sceneId);
+    scene.summary = '';
+    scene.updatedAt = state.updatedAt = Date.now();
+    const chapter = state.chapters.find(item => item.id === scene.chapterId);
+    if (chapter?.status === ARCHIVED) touchChapterSummary(chapter);
+    return scene;
+}
+
+export function deleteChapterSummary(state, chapterId) {
+    const chapter = requireChapter(state, chapterId);
+    if (chapter.status === ARCHIVED) {
+        throw new Error('Cannot delete the only valid AI-context replacement for an archived chapter. Regenerate or replace it first.');
+    }
+    chapter.summary = '';
+    chapter.summaryStale = false;
+    chapter.updatedAt = state.updatedAt = Date.now();
+    return chapter;
 }
