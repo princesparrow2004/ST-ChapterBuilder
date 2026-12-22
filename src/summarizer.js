@@ -31,7 +31,8 @@ export function createSummarizer({
 
 
     async function runGeneration(kind, prompt, systemPrompt) {
-        systemPrompt = getSystemPrompt(kind, systemPrompt);\n        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
+        systemPrompt = getSystemPrompt(kind, systemPrompt);
+        const ticket = onBeforeRequest({ kind, prompt, systemPrompt });
         try {
             const result = await generate(kind, prompt, systemPrompt);
             onAfterRequest(ticket, result);
@@ -41,7 +42,6 @@ export function createSummarizer({
             throw error;
         }
     }
-
     async function generateSummary(prompt, chatToken, systemPrompt = SYSTEM_PROMPT) {
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before the internal summary call.');
