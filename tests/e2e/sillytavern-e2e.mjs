@@ -264,6 +264,7 @@ Second line remains editable.';
     assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
     assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
+    assert.ok(result.manualControls.includes('Generate chapter summary'), 'active chapter summary generation must be available');
     assert.ok(result.manualControls.includes('Delete chapter summary'), 'chapter summary deletion control must be available for non-archived chapters with summaries');
     assert.match(result.editedSummary, /A manually edited summary/);
     assert.match(result.editedSummary, /Second line remains editable/);
