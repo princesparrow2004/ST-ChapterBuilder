@@ -50,6 +50,8 @@ try {
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
         await extension.activate();
+        document.querySelector('#chapterbuilder-panel .inline-drawer-toggle')?.click();
+        await new Promise(resolve => setTimeout(resolve, 350));
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();
@@ -166,7 +168,7 @@ try {
     assert.ok(result.mobileToolbarWidth > 120, 'the primary action toolbar must retain a usable mobile width');
     assert.ok(result.mobileToolbarButtons.every(button => button.width >= 100 && button.width >= result.mobileToolbarWidth * 0.9),
         'New scene, Close & start chapter, and Archive current chapter must each fill the mobile toolbar width');
-    assert.equal(result.statusText, '2 chapters · 2 scenes', 'plural counts must remain grammatically correct');
+    assert.equal(result.statusText, '1 chapter · 1 scene', 'singular counts must use singular nouns');
     assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
     assert.ok(result.mobileActionButtons.every(button => button.whiteSpace === 'normal' && button.overflowWrap === 'normal'), 'button labels must wrap at spaces rather than breaking every character');
     assert.equal(result.panelBackground, 'rgb(0, 0, 0)', 'the extension panel must use a true AMOLED black background');
