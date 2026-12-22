@@ -36,6 +36,14 @@
                 </select>
             </label>
             <section class="cb-config-section">
+                <h4>API connections</h4>
+                <label class="cb-setting"><span>Summary connection profile</span><select data-setting="summaryProfileId"></select></label>
+                <button type="button" class="menu_button" data-action="test-summary-connection">Test summary connection</button>
+                <label class="cb-setting"><span>Boundary detection profile</span><select data-setting="boundaryProfileId"></select></label>
+                <button type="button" class="menu_button" data-action="test-boundary-connection">Test boundary connection</button>
+                <p class="cb-footnote">Profiles are read from SillyTavern Connection Manager. Credentials remain managed by SillyTavern. Select the current connection to use its active API.</p>
+            </section>
+            <section class="cb-config-section">
                 <h4>Daily usage limits</h4>
                 <label class="cb-setting"><span>Maximum LLM requests per day (0 = unlimited)</span><input type="number" min="0" max="10000" step="1" data-setting="dailyRequestLimit" /></label>
                 <label class="cb-setting"><span>Estimated tokens per day (0 = unlimited)</span><input type="number" min="0" max="5000000" step="1000" data-setting="dailyTokenLimit" /></label>
