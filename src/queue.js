@@ -2,12 +2,17 @@ export class SerialQueue {
     #items = [];
     #running = false;
     #closed = false;
+    #activeItem = null;
 
     get size() { return this.#items.length + (this.#running ? 1 : 0); }
 
     enqueue(task, { key = null } = {}) {
         if (this.#closed) return Promise.reject(new Error('Queue is closed.'));
         return new Promise((resolve, reject) => {
+            if (key && this.#activeItem?.key === key) {
+                this.#activeItem.waiters.push({ resolve, reject });
+                return;
+            }
             if (key) {
                 const duplicate = this.#items.find(item => item.key === key);
                 if (duplicate) {
@@ -25,11 +30,14 @@ export class SerialQueue {
         this.#running = true;
         while (this.#items.length && !this.#closed) {
             const item = this.#items.shift();
+            this.#activeItem = item;
             try {
                 const value = await item.task();
                 for (const waiter of item.waiters) waiter.resolve(value);
             } catch (error) {
                 for (const waiter of item.waiters) waiter.reject(error);
+            } finally {
+                this.#activeItem = null;
             }
         }
         this.#running = false;
