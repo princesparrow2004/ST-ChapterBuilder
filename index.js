@@ -729,10 +729,8 @@ function renderPanel() {
             addAction(sceneActions, 'Reassign scene', async () => {
                 const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
                 if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
-                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('
-');
-                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:
-${choices}`, '1');
+                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\\n');
+                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:\\n${choices}`, '1');
                 if (answer === null || answer === undefined) return;
                 const selected = candidates[Number.parseInt(answer, 10) - 1];
                 if (!selected) throw new Error('Choose a valid destination number.');
