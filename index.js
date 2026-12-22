@@ -30,6 +30,9 @@ const DEFAULT_SETTINGS = Object.freeze({
     maxAssessmentsPerHour: 8,
     confirmBoundaries: false,
     chapterSummaryScan: true,
+    dailyRequestLimit: 80,
+    dailyTokenLimit: 80000,
+    usage: { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 },
 });
 const EXTENSION_FOLDER = 'third-party/ST-ChapterBuilder';
 
@@ -55,6 +58,9 @@ function getSettings() {
     }
     if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'adaptive';
     settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
+    settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
+    settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
+    if (!settings.usage || settings.usage.day !== new Date().toISOString().slice(0, 10)) settings.usage = { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 };
     return settings;
 }
 
@@ -384,6 +390,53 @@ async function reconcileCurrentChat() {
     renderPanel();
 }
 
+
+async function scanCurrentChat() {
+    const context = getContext();
+    if (!Array.isArray(context.chat) || !context.chat.length) throw new Error('There are no messages to scan in this chat.');
+    const token = currentChatToken();
+    const anchors = persistAnchorChanges();
+    const reconciled = reconcileState(getState(), context.chat);
+    const state = reconciled.state;
+    const assigned = new Set(state.scenes.flatMap(scene => scene.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id)));
+    let added = 0;
+    let suggestions = 0;
+    let previous = null;
+    for (const message of context.chat) {
+        if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
+        const id = message?.extra?.chapterBuilderAnchor;
+        const record = anchors.records.get(id);
+        if (id && !assigned.has(id) && record) {
+            const boundary = previous ? detectBoundary(message, previous) : { scene: false, chapter: false };
+            const active = state.scenes.find(scene => scene.id === state.activeSceneId && scene.status === 'active');
+            if (boundary.chapter && active?.messageAnchors.length) {
+                const closing = beginChapterClosing(state);
+                if (closing) {
+                    runtime.summarizer.summarizeChapter(closing.id).catch(error => notify('Manual scan found a chapter boundary, but its summary failed: ' + error.message, 'warning'));
+                    const next = createChapter(state);
+                    createScene(state, next);
+                }
+            } else if (boundary.scene && active?.messageAnchors.length) {
+                closeScene(state);
+                const chapter = state.chapters.find(item => item.id === state.activeChapterId) ?? ensureActiveStructure(state).chapter;
+                createScene(state, chapter);
+            }
+            addMessageToActiveScene(state, record);
+            assigned.add(id);
+            added++;
+        } else if (id && previous && assigned.has(id)) {
+            const boundary = detectBoundary(message, previous);
+            if (boundary.scene || boundary.chapter) suggestions++;
+        }
+        previous = message;
+    }
+    updateChapterAnchorsFromScenes(state);
+    await setState(state);
+    if (anchors.changed) scheduleAnchorSave();
+    renderPanel();
+    notify(`Manual scan complete: ${context.chat.length} messages checked, ${added} newly assigned, ${suggestions} existing boundary suggestions found. Existing scene assignments were preserved.`, 'success');
+}
+
 async function regenerateArchivedChapter(chapterId) {
     try {
         await runtime.summarizer.summarizeChapter(chapterId, { archivedRegeneration: true });
@@ -501,6 +554,13 @@ function renderPanel() {
             editChapterSummary(getState(), chapter.id, value);
             await persistManualChanges(getState());
         });
+        if (chapter.summary) addAction(chapterActions, 'Delete chapter summary', async () => {
+            if (!globalThis.confirm?.('Delete this chapter summary? Source messages and chapter metadata will remain untouched.')) return;
+            if (chapter.status === ARCHIVED) throw new Error('Cannot delete the only valid AI-context replacement for an archived chapter. Regenerate or replace it first.');
+            const latest = getState();
+            const target = latest.chapters.find(item => item.id === chapter.id);
+            if (target) { target.summary = ''; target.summaryStale = false; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
+        });
         if (chapter.status === ARCHIVED) {
             addAction(chapterActions, 'Regenerate summary', () => regenerateArchivedChapter(chapter.id));
             const previous = state.chapters[state.chapters.indexOf(chapter) - 1];
@@ -545,6 +605,12 @@ function renderPanel() {
                 if (value === null || value === undefined) return;
                 editSceneSummary(getState(), scene.id, value);
                 await persistManualChanges(getState());
+            });
+            if (scene.summary) addAction(sceneActions, 'Delete scene summary', async () => {
+                if (!globalThis.confirm?.('Delete this scene summary? Source messages and scene metadata will remain untouched.')) return;
+                const latest = getState();
+                const target = latest.scenes.find(entry => entry.id === scene.id);
+                if (target) { target.summary = ''; target.updatedAt = Date.now(); await setState(latest); renderPanel(); }
             });
             if (scene.messageAnchors.length > 1 && chapter.status !== 'closing') addAction(sceneActions, 'Split scene', async () => {
                 const answer = globalThis.prompt?.(`Start the new scene at message number 2–${scene.messageAnchors.length} (within this scene)`, '2');
@@ -594,6 +660,7 @@ async function mountPanel() {
         const html = await context.renderExtensionTemplateAsync(EXTENSION_FOLDER, 'settings');
         container.insertAdjacentHTML('beforeend', html);
         const root = document.getElementById('chapterbuilder-panel');
+        root?.querySelector('[data-action="scan-now"]')?.addEventListener('click', () => scanCurrentChat().catch(error => notify(error.message, 'error')));
         root?.querySelector('[data-action="new-scene"]')?.addEventListener('click', () => {
             createNextScene().catch(error => notify(error.message, 'error'));
         });
@@ -603,6 +670,10 @@ async function mountPanel() {
         root?.querySelector('[data-action="close-chapter"]')?.addEventListener('click', () => {
             closeCurrentChapter().then(() => renderPanel()).catch(() => {});
         });
+        const requestLimit = root?.querySelector('[data-setting="dailyRequestLimit"]');
+        if (requestLimit) { requestLimit.value = String(getSettings().dailyRequestLimit); requestLimit.addEventListener('change', () => { getSettings().dailyRequestLimit = Math.max(0, Number.parseInt(requestLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
+        const tokenLimit = root?.querySelector('[data-setting="dailyTokenLimit"]');
+        if (tokenLimit) { tokenLimit.value = String(getSettings().dailyTokenLimit); tokenLimit.addEventListener('change', () => { getSettings().dailyTokenLimit = Math.max(0, Number.parseInt(tokenLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
         const automatic = root?.querySelector('[data-setting="automaticDetection"]');
         if (automatic) {
             automatic.checked = getSettings().automaticDetection;
