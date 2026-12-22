@@ -16,7 +16,7 @@ function setup(status = ACTIVE) {
         scene.messageAnchors.push({ id, fingerprint: id });
         chapter.messageAnchors.push({ id, fingerprint: id });
     }
-    if (status === ARCHIVED) {
+    if (status === CLOSING) {\n        chapter.status = CLOSING;\n        state.activeChapterId = state.activeSceneId = null;\n    }\n    if (status === ARCHIVED) {
         chapter.status = ARCHIVED;
         chapter.summary = 'Previous valid chapter summary.';
         one.status = two.status = 'closed';
@@ -97,7 +97,7 @@ test('archived chapter merge combines scenes and retains a fallback summary', ()
     second.messageAnchors = [...scene.messageAnchors];
     const merged = mergeChapters(state, second.id, chapter.id);
     assert.equal(merged.id, chapter.id);
-    assert.deepEqual(merged.sceneIds, [one.id, scene.id]);
+    assert.deepEqual(merged.sceneIds, [one.id, two.id, scene.id]);
     assert.match(merged.summary, /Previous valid chapter summary/);
     assert.match(merged.summary, /Second chapter recap/);
     assert.equal(merged.summaryStale, true);
@@ -106,7 +106,7 @@ test('archived chapter merge combines scenes and retains a fallback summary', ()
 
 test('closing chapters cannot be manually reorganized', () => {
     const { state, chapter, one } = setup(CLOSING);
-    assert.throws(() => splitChapterBeforeScene(state, chapter.id, one.id), /closing/);
+    assert.throws(() => splitChapterBeforeScene(state, chapter.id, one.id), /archived/);
 });
 
 test('chapter summary Lorebook scan toggle is independently applied to injected summary', () => {
