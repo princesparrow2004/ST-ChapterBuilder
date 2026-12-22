@@ -5,7 +5,8 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            <div class="cb-toolbar">\n                <button type="button" class="menu_button" data-action="scan-now">Scan now</button>
+            <div class="cb-toolbar">
+                <button type="button" class="menu_button" data-action="scan-now">Scan now</button>
                 <button type="button" class="menu_button" data-action="new-scene">New scene</button>
                 <button type="button" class="menu_button" data-action="new-chapter">Close &amp; start chapter</button>
                 <button type="button" class="menu_button" data-action="close-chapter">Archive current chapter</button>
@@ -34,7 +35,13 @@
                     <option value="local-only">Local signals only</option>
                 </select>
             </label>
-            <section class="cb-config-section">\n                <h4>Daily usage limits</h4>\n                <label class="cb-setting"><span>Maximum LLM requests per day (0 = unlimited)</span><input type="number" min="0" max="10000" step="1" data-setting="dailyRequestLimit" /></label>\n                <label class="cb-setting"><span>Estimated tokens per day (0 = unlimited)</span><input type="number" min="0" max="5000000" step="1000" data-setting="dailyTokenLimit" /></label>\n                <p class="cb-footnote">Limits apply to ChapterBuilder LLM work. Token counts are estimates until provider-reported usage is available.</p>\n            </section>\n            <div class="cb-meta">
+            <section class="cb-config-section">
+                <h4>Daily usage limits</h4>
+                <label class="cb-setting"><span>Maximum LLM requests per day (0 = unlimited)</span><input type="number" min="0" max="10000" step="1" data-setting="dailyRequestLimit" /></label>
+                <label class="cb-setting"><span>Estimated tokens per day (0 = unlimited)</span><input type="number" min="0" max="5000000" step="1000" data-setting="dailyTokenLimit" /></label>
+                <p class="cb-footnote">Limits apply to ChapterBuilder LLM work. Token counts are estimates until provider-reported usage is available.</p>
+            </section>
+            <div class="cb-meta">
                 <span data-status>Loading chat…</span>
                 <span data-queue-status></span>
             </div>
