@@ -5,6 +5,10 @@ on:
     branches: ["codex/**"]
   workflow_dispatch:
 
+concurrency:
+  group: st-chapterbuilder-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   sillytavern-browser:
     runs-on: ubuntu-latest
