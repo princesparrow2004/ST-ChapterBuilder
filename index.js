@@ -36,6 +36,9 @@ const DEFAULT_SETTINGS = Object.freeze({
     boundarySystemPrompt: '',
     dailyRequestLimit: 80,
     dailyTokenLimit: 80000,
+    dailyCostLimit: 0,
+    inputCostPerMillion: 0,
+    outputCostPerMillion: 0,
     usage: { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 },
 });
 const EXTENSION_FOLDER = 'third-party/ST-ChapterBuilder';
@@ -64,9 +67,13 @@ function getSettings() {
     settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
     settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
     settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
+    settings.dailyCostLimit = Math.max(0, Number(settings.dailyCostLimit) || 0);
+    settings.inputCostPerMillion = Math.max(0, Number(settings.inputCostPerMillion) || 0);
+    settings.outputCostPerMillion = Math.max(0, Number(settings.outputCostPerMillion) || 0);
     if (!settings.usage || settings.usage.day !== new Date().toISOString().slice(0, 10)) settings.usage = { day: new Date().toISOString().slice(0, 10), requests: 0, estimatedTokens: 0 };
     settings.usage.requests = Math.max(0, Number(settings.usage.requests) || 0);
     settings.usage.estimatedTokens = Math.max(0, Number(settings.usage.estimatedTokens) || 0);
+    settings.usage.estimatedCost = Math.max(0, Number(settings.usage.estimatedCost) || 0);
     return settings;
 }
 
@@ -78,11 +85,14 @@ function reserveGenerationBudget(kind, prompt, systemPrompt = '') {
     if (settings.dailyRequestLimit > 0 && usage.requests >= settings.dailyRequestLimit) {
         throw new Error(`Daily ChapterBuilder request limit reached (${settings.dailyRequestLimit}). Increase the limit or wait for the daily reset.`);
     }
+    const inputCost = inputTokens / 1000000 * settings.inputCostPerMillion;
+    if (settings.dailyCostLimit > 0 && usage.estimatedCost + inputCost > settings.dailyCostLimit) throw new Error(`Daily ChapterBuilder cost budget would be exceeded (₹${settings.dailyCostLimit}).`);
     if (settings.dailyTokenLimit > 0 && usage.estimatedTokens + inputTokens > settings.dailyTokenLimit) {
         throw new Error(`Daily ChapterBuilder token limit would be exceeded (${settings.dailyTokenLimit}).`);
     }
     usage.requests++;
     usage.estimatedTokens += inputTokens;
+    usage.estimatedCost += inputCost;
     usage.byKind ??= {};
     usage.byKind[kind] = (usage.byKind[kind] ?? 0) + 1;
     usage.lastOperation = kind;
@@ -96,6 +106,7 @@ function finishGenerationBudget(ticket, result) {
     const output = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
     const outputTokens = Math.max(0, Math.ceil(String(output).length / 4));
     settings.usage.estimatedTokens += outputTokens;
+    settings.usage.estimatedCost += outputTokens / 1000000 * settings.outputCostPerMillion;
     settings.usage.lastOutputTokens = outputTokens;
     settings.usage.lastLatencyMs = Date.now() - ticket.startedAt;
     getContext().saveSettingsDebounced();
@@ -286,7 +297,8 @@ function getScenarioHints() {
     }
     const worldNames = context.getWorldInfoNames?.() ?? [];
     if (Array.isArray(worldNames) && worldNames.length) hints.push(`Available World Info books: ${worldNames.filter(name => typeof name === 'string').join(', ')}`);
-    return hints.filter(Boolean).join('\\n').slice(0, 2400);
+    return hints.filter(Boolean).join('\
+').slice(0, 2400);
 }
 
 function shouldRunAssessment(localResult, settings) {
@@ -617,7 +629,7 @@ function renderPanel() {
     if (!list || !status) return;
     const usage = getSettings().usage;
     const usageLabel = root.querySelector('[data-usage-status]');
-    if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens`;
+    if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens · ₹${(usage.estimatedCost || 0).toFixed(4)} estimated`;
     status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'}`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
@@ -733,8 +745,10 @@ function renderPanel() {
             addAction(sceneActions, 'Reassign scene', async () => {
                 const candidates = getState().chapters.filter(target => target.id !== chapter.id && target.status === chapter.status && target.status !== 'closing');
                 if (!candidates.length) throw new Error('No compatible destination chapter exists. Reassignment cannot cross active/archived context states.');
-                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('\n');
-                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:\n${choices}`, '1');
+                const choices = candidates.map((target, index) => `${index + 1}. ${target.title} [${target.status}]`).join('
+');
+                const answer = globalThis.prompt?.(`Move this scene to which chapter? Enter its number:
+${choices}`, '1');
                 if (answer === null || answer === undefined) return;
                 const selected = candidates[Number.parseInt(answer, 10) - 1];
                 if (!selected) throw new Error('Choose a valid destination number.');
@@ -793,6 +807,10 @@ async function mountPanel() {
         for (const [key, field] of [['summarySystemPrompt', 'summarySystemPrompt'], ['boundarySystemPrompt', 'boundarySystemPrompt']]) {
             const area = root?.querySelector(`[data-setting="${field}"]`);
             if (area) { area.value = getSettings()[key] || ''; area.addEventListener('change', () => { getSettings()[key] = area.value; context.saveSettingsDebounced(); }); }
+        }
+        for (const field of ['dailyCostLimit', 'inputCostPerMillion', 'outputCostPerMillion']) {
+            const input = root?.querySelector(`[data-setting="${field}"]`);
+            if (input) { input.value = String(getSettings()[field]); input.addEventListener('change', () => { getSettings()[field] = Math.max(0, Number(input.value) || 0); context.saveSettingsDebounced(); }); }
         }
         const requestLimit = root?.querySelector('[data-setting="dailyRequestLimit"]');
         if (requestLimit) { requestLimit.value = String(getSettings().dailyRequestLimit); requestLimit.addEventListener('change', () => { getSettings().dailyRequestLimit = Math.max(0, Number.parseInt(requestLimit.value, 10) || 0); context.saveSettingsDebounced(); }); }
