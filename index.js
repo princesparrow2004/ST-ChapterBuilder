@@ -500,7 +500,7 @@ function renderPanel() {
                 editSceneSummary(getState(), scene.id, value);
                 await persistManualChanges(getState());
             });
-            if (scene.messageAnchors.length > 1) addAction(sceneActions, 'Split scene', async () => {
+            if (scene.messageAnchors.length > 1 && chapter.status !== 'closing') addAction(sceneActions, 'Split scene', async () => {
                 const answer = globalThis.prompt?.(`Start the new scene at message number 2–${scene.messageAnchors.length} (within this scene)`, '2');
                 if (answer === null || answer === undefined) return;
                 const position = Number.parseInt(answer, 10);
@@ -515,7 +515,7 @@ function renderPanel() {
                     const merged = mergeScenes(getState(), scene.id, previousSceneId);
                     await persistManualChanges(getState(), { refreshScenes: [merged.id], refreshChapters: [chapter.id] });
                 });
-                addAction(sceneActions, 'Split chapter before this scene', async () => {
+                if (chapter.status === ARCHIVED) addAction(sceneActions, 'Split chapter before this scene', async () => {
                     const next = splitChapterBeforeScene(getState(), chapter.id, scene.id);
                     await persistManualChanges(getState(), { refreshChapters: [chapter.id, next.id] });
                 }, chapter.status === 'closing');
