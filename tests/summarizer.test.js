@@ -59,6 +59,19 @@ test('initial chapter rollup is generated from scene summaries', async () => {
     assert.equal(fixture.chapter.status, ARCHIVED);
 });
 
+test('source edits during background regeneration preserve the previous valid summary', async () => {
+    const fixture = setup(ARCHIVED);
+    let resolveGeneration;
+    fixture.context.generateRaw = async () => new Promise(resolve => { resolveGeneration = resolve; });
+    const task = fixture.summarizer.summarizeChapter(fixture.chapter.id, { archivedRegeneration: true });
+    await new Promise(resolve => setImmediate(resolve));
+    fixture.context.chat[0].mes = 'The source message was edited while the model was working.';
+    resolveGeneration(JSON.stringify({ title: 'Stale', summary: 'This result must not commit.' }));
+    await assert.rejects(task, /source message changed/);
+    assert.equal(fixture.chapter.summary, 'Previous valid summary.');
+    assert.equal(fixture.chapter.status, ARCHIVED);
+});
+
 test('stale background results are rejected after a chat switch', async () => {
     const fixture = setup(ARCHIVED);
     let resolveGeneration;
