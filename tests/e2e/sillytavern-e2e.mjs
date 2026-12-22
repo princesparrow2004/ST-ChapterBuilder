@@ -168,6 +168,9 @@ try {
             toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
+            connectionProfileControls: [...document.querySelectorAll('[data-setting=\"summaryProfileId\"], [data-setting=\"boundaryProfileId\"]')].length,
+            budgetControls: [...document.querySelectorAll('[data-setting=\"dailyRequestLimit\"], [data-setting=\"dailyTokenLimit\"]')].length,
+            scanButton: Boolean(document.querySelector('[data-action=\"scan-now\"]')),
             summaryDialogStyles,
             sceneDividerStyle,
             continueAborted,
@@ -216,7 +219,10 @@ try {
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
     assert.equal(result.initialStatusText, '1 chapter · 1 scene', 'single chapter and scene counts must use singular labels');
-    assert.equal(result.toolbarButtons.length, 3, 'all three primary toolbar actions must be present');
+    assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
+    assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
+    assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
+    assert.equal(result.budgetControls, 2, 'daily request and token budget controls must be mounted');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
     const toolbarWidths = Object.fromEntries(result.toolbarButtons.map(button => [button.action, button.width]));
@@ -235,6 +241,7 @@ try {
     assert.equal(result.lorebookScanToggleDefault, true, 'chapter-summary Lorebook scanning must default on');
     assert.ok(result.manualControls.includes('Rename chapter'), 'chapter rename control must be available');
     assert.ok(result.manualControls.includes('Edit chapter summary'), 'chapter summary editor must be available');
+    assert.ok(result.manualControls.includes('Delete chapter summary'), 'chapter summary deletion control must be available for non-archived chapters with summaries');
     assert.match(result.editedSummary, /A manually edited summary/);
     assert.match(result.editedSummary, /Second line remains editable/);
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
