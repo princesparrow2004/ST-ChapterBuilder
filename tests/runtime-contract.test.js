@@ -28,8 +28,36 @@ test('SillyTavern interceptor replaces prompt messages without mutating transcri
 
     const state = context.chatMetadata.stChapterBuilder;
     const archived = state.chapters[0];
+    const oldScene = state.scenes.find(scene => scene.id === state.activeSceneId);
+    const lastAnchor = transcript[2].extra.chapterBuilderAnchor;
+    oldScene.messageAnchors = oldScene.messageAnchors.filter(ref => ref.id !== lastAnchor);
+    oldScene.status = 'closed';
+    archived.messageAnchors = oldScene.messageAnchors.map(ref => ({ ...ref }));
     archived.status = 'archived';
     archived.summary = 'The party enters the city and the gates close.';
+
+    const currentChapter = {
+        id: 'chapter-current',
+        title: 'Chapter Two',
+        status: 'active',
+        sceneIds: ['scene-current'],
+        messageAnchors: [{ id: lastAnchor, fingerprint: 'current-fingerprint' }],
+        summary: '',
+        createdAt: 2,
+        updatedAt: 2,
+    };
+    const currentScene = {
+        id: 'scene-current',
+        title: 'Current scene',
+        chapterId: currentChapter.id,
+        status: 'active',
+        messageAnchors: [{ id: lastAnchor, fingerprint: 'current-fingerprint' }],
+        summary: '',
+    };
+    state.chapters.push(currentChapter);
+    state.scenes.push(currentScene);
+    state.activeChapterId = currentChapter.id;
+    state.activeSceneId = currentScene.id;
     await context.saveMetadata();
 
     const promptChat = context.chat.map(message => ({ ...message, extra: { ...message.extra } }));
@@ -38,14 +66,14 @@ test('SillyTavern interceptor replaces prompt messages without mutating transcri
 
     assert.equal(aborted, false);
     assert.equal(context.chat.length, 3, 'the original SillyTavern transcript must remain untouched');
-    assert.equal(promptChat.length, 1, 'the two archived originals should be replaced by one summary');
+    assert.equal(promptChat.length, 2, 'archived originals should be replaced by one summary while the active message remains');
     assert.match(promptChat[0].mes, /The party enters the city and the gates close/);
     assert.equal(promptChat[0].extra.chapterBuilderInjectedSummary, archived.id);
+    assert.equal(promptChat[0].is_system, false, 'summary replacement must remain an ordinary assistant context message');
+    assert.equal(promptChat[1].mes, 'They look for an inn.');
 
-    const currentChapter = state.chapters[1];
     currentChapter.status = 'archived';
     currentChapter.summary = 'Chapter two recap.';
-    const currentScene = state.scenes.find(scene => scene.id === 'scene-current');
     currentScene.status = 'closed';
     const continuePrompt = context.chat.map(message => ({ ...message, extra: { ...message.extra } }));
     let continueAborted = false;
