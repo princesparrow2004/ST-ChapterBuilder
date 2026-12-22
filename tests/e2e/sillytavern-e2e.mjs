@@ -53,6 +53,17 @@ try {
         const extensionUrl = new URL('/scripts/extensions/third-party/ST-ChapterBuilder/index.js', location.origin).href;
         const extension = await import(extensionUrl);
         await extension.activate();
+        const mountedPanel = document.querySelector('#chapterbuilder-panel');
+        if (mountedPanel) {
+            mountedPanel.style.display = 'block';
+            mountedPanel.style.width = '100%';
+            mountedPanel.style.maxWidth = '100vw';
+        }
+        const drawerContent = mountedPanel?.querySelector('.inline-drawer-content');
+        if (drawerContent) {
+            drawerContent.style.display = 'block';
+            drawerContent.style.width = '100%';
+        }
 
         const summaryEditorButton = [...document.querySelectorAll('[data-chapter-list] button')].find(button => button.textContent === 'Edit chapter summary');
         summaryEditorButton?.click();

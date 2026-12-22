@@ -1,24 +1,6 @@
 .chapterbuilder-settings { margin: 0.5rem 0; }
-#chapterbuilder-panel .cb-toolbar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-    min-width: 0;
-    gap: 0.35rem;
-    margin: 0.5rem 0;
-}
-#chapterbuilder-panel .cb-toolbar button {
-    box-sizing: border-box;
-    width: 100% !important;
-    min-width: 0;
-    max-width: 100%;
-    justify-self: stretch;
-    white-space: normal;
-}
-#chapterbuilder-panel .cb-toolbar button[data-action="close-chapter"] {
-    grid-column: 1 / -1;
-    border-color: var(--cb-orange, #ff9d2e) !important;
-}
+.chapterbuilder-settings .cb-toolbar { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
+.chapterbuilder-settings .cb-toolbar button { flex: 1 1 8rem; min-width: 0; }
 .chapterbuilder-settings .cb-setting { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0.5rem 0; }
 .chapterbuilder-settings .cb-setting select { max-width: 60%; }
 .chapterbuilder-settings .cb-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; opacity: 0.75; font-size: 0.85em; margin: 0.5rem 0; }
@@ -31,6 +13,7 @@
 .chapterbuilder-settings .cb-state-closing { opacity: 0.7; }
 .chapterbuilder-settings .cb-footnote { opacity: 0.65; font-size: 0.8em; margin-top: 0.75rem; }
 @media (max-width: 600px) {
+    .chapterbuilder-settings .cb-toolbar { display: grid; grid-template-columns: 1fr; }
     .chapterbuilder-settings .cb-setting { align-items: flex-start; flex-direction: column; }
     .chapterbuilder-settings .cb-setting select { max-width: 100%; width: 100%; }
 }
@@ -42,10 +25,10 @@
 .chapterbuilder-settings .cb-actions button { font-size: 0.82em; }
 .chapterbuilder-settings .cb-actions button:disabled { opacity: 0.45; }
 
-dialog.cb-summary-dialog { width: min(42rem, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem); padding: 0.9rem; border: 1px solid var(--SmartThemeBorderColor); border-radius: 0.6rem; color: var(--SmartThemeBodyColor, inherit); background: var(--SmartThemeBlurTintColor, #222); }
-dialog.cb-summary-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-dialog.cb-summary-dialog form { display: grid; gap: 0.65rem; }
-dialog.cb-summary-dialog textarea { width: 100%; min-height: 12rem; box-sizing: border-box; resize: vertical; }
+.chapterbuilder-settings .cb-summary-dialog { width: min(42rem, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem); padding: 0.9rem; border: 1px solid var(--SmartThemeBorderColor); border-radius: 0.6rem; color: var(--SmartThemeBodyColor, inherit); background: var(--SmartThemeBlurTintColor, #222); }
+.chapterbuilder-settings .cb-summary-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.chapterbuilder-settings .cb-summary-dialog form { display: grid; gap: 0.65rem; }
+.chapterbuilder-settings .cb-summary-dialog textarea { width: 100%; min-height: 12rem; box-sizing: border-box; resize: vertical; }
 
 
 /* Keep manual controls readable in narrow SillyTavern settings panels. */
@@ -82,9 +65,6 @@ dialog.cb-summary-dialog textarea { width: 100%; min-height: 12rem; box-sizing: 
     }
 }
 @media (max-width: 340px) {
-    #chapterbuilder-panel .cb-toolbar {
-        grid-template-columns: minmax(0, 1fr);
-    }
     .chapterbuilder-settings .cb-actions {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -180,37 +160,15 @@ dialog.cb-summary-dialog textarea { width: 100%; min-height: 12rem; box-sizing: 
 #chapterbuilder-panel .cb-scene small {
     color: var(--cb-muted);
 }
-dialog.cb-summary-dialog {
-    color-scheme: dark;
-    color: #f2f5fa !important;
+#chapterbuilder-panel .cb-summary-dialog {
+    color: var(--cb-text) !important;
     background: #000 !important;
-    border: 1px solid #168cff !important;
+    border-color: var(--cb-blue) !important;
 }
-dialog.cb-summary-dialog h3 {
-    color: #f2f5fa;
+#chapterbuilder-panel .cb-summary-dialog h3 {
+    color: var(--cb-text);
 }
-dialog.cb-summary-dialog textarea {
-    box-sizing: border-box;
-    width: 100%;
-    color: #f2f5fa !important;
+#chapterbuilder-panel .cb-summary-dialog textarea {
+    color: var(--cb-text) !important;
     background: #080b12 !important;
-    border: 1px solid #24364d !important;
-}
-dialog.cb-summary-dialog .cb-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-dialog.cb-summary-dialog button {
-    min-height: 2.45rem;
-    padding: 0.45rem 0.65rem;
-    color: #eaf4ff !important;
-    background: #071a2d !important;
-    border: 1px solid #176fc0 !important;
-    border-radius: 0.4rem;
-}
-dialog.cb-summary-dialog button:hover,
-dialog.cb-summary-dialog button:focus-visible {
-    background: #0d2b49 !important;
-    border-color: #39a3ff !important;
 }
