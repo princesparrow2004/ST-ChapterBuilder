@@ -141,9 +141,31 @@ test('boundary detector distinguishes explicit scene and chapter transitions', (
     assert.equal(detectBoundary({ mes: 'Later, he answers.' }, previous).needsAssessment, true);
 });
 
+test('summary parser preserves structured presence, location, events, and threads', () => {
+    const parsed = parseSummaryOutput(JSON.stringify({
+        title: 'At the gate',
+        summary: 'Mira and the guard negotiate.',
+        charactersPresent: ['Mira', 'Guard'],
+        charactersMentioned: ['Council'],
+        presenceChanges: ['Mira enters'],
+        location: 'North Gate',
+        storyTime: 'Late evening',
+        events: ['The gate is closed'],
+        unresolvedThreads: ['The council summons'],
+    }));
+    assert.deepEqual(parsed.charactersPresent, ['Mira', 'Guard']);
+    assert.deepEqual(parsed.charactersMentioned, ['Council']);
+    assert.equal(parsed.location, 'North Gate');
+    assert.deepEqual(parsed.unresolvedThreads, ['The council summons']);
+    assert.throws(() => parseSummaryOutput(JSON.stringify({ summary: 'bad', events: 'not-an-array' })), /array of strings/);
+});
+
 test('summary parser strips reasoning tags and validates structured output', () => {
     const parsed = parseSummaryOutput('<think>hidden</think>{"title":"Arrival","summary":"They reach the city."}');
-    assert.deepEqual(parsed, { title: 'Arrival', summary: 'They reach the city.' });
+    assert.equal(parsed.title, 'Arrival');
+    assert.equal(parsed.summary, 'They reach the city.');
+    assert.deepEqual(parsed.charactersPresent, []);
+    assert.deepEqual(parsed.unresolvedThreads, []);
     assert.throws(() => parseSummaryOutput('{"title":"Missing"}'), /missing/);
     assert.throws(() => parseSummaryOutput('   '), /empty/);
 });
