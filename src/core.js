@@ -344,15 +344,15 @@ export function replaceArchivedSummary(state, chapterId, summary) {
 
 export function parseSummaryOutput(output) {
     const clean = String(output ?? '')
-        .replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '')
-        .replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '')
+        .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '')
+        .replace(/<reasoning\b[^>]*>[\s\S]*?<\/reasoning>/gi, '')
         .trim();
     if (!clean) throw new Error('The summary response was empty.');
     let parsed;
     try {
         parsed = JSON.parse(clean);
     } catch {
-        const match = clean.match(/\\{[\\s\\S]*\\}/);
+        const match = clean.match(/\{[\s\S]*\}/);
         if (match) {
             try { parsed = JSON.parse(match[0]); } catch { /* validated below */ }
         }
@@ -366,19 +366,19 @@ export function parseSummaryOutput(output) {
         const result = { title: title.trim(), summary };
         for (const field of arrayFields) {
             if (parsed[field] !== undefined && (!Array.isArray(parsed[field]) || parsed[field].some(value => typeof value !== 'string'))) {
-                throw new Error(`Summary field "${field}" must be an array of strings.`);
+                throw new Error(\`Summary field "\${field}" must be an array of strings.\`);
             }
             result[field] = (parsed[field] ?? []).map(value => value.trim()).filter(Boolean);
         }
         for (const field of ['location', 'storyTime']) {
             if (parsed[field] !== undefined && typeof parsed[field] !== 'string') {
-                throw new Error(`Summary field "${field}" must be a string.`);
+                throw new Error(\`Summary field "\${field}" must be a string.\`);
             }
             result[field] = (parsed[field] ?? '').trim();
         }
         return result;
     }
-    if (/^\\s*[\\[{]/.test(clean)) throw new Error('The summary response was not valid JSON.');
+    if (/^\s*[\[{]/.test(clean)) throw new Error('The summary response was not valid JSON.');
     return {
         title: '',
         summary: clean,
