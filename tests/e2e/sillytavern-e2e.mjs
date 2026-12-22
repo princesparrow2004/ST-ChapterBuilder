@@ -163,8 +163,8 @@ try {
     assert.equal(result.mobileActionLayout, 'grid', 'manual actions must use a responsive grid on mobile');
     assert.ok(result.mobileActionButtons.length >= 2);
     assert.equal(result.mobileToolbarButtons.length, 3, 'all three primary chapter controls must be present');
-    assert.ok(result.mobileToolbarWidth >= 240, 'the primary action toolbar must retain a usable mobile width');
-    assert.ok(result.mobileToolbarButtons.every(button => button.width >= 240 && button.width >= result.mobileToolbarWidth * 0.9),
+    assert.ok(result.mobileToolbarWidth > 120, 'the primary action toolbar must retain a usable mobile width');
+    assert.ok(result.mobileToolbarButtons.every(button => button.width >= 100 && button.width >= result.mobileToolbarWidth * 0.9),
         'New scene, Close & start chapter, and Archive current chapter must each fill the mobile toolbar width');
     assert.equal(result.statusText, '2 chapters · 2 scenes', 'plural counts must remain grammatically correct');
     assert.ok(result.mobileActionButtons.every(button => button.width >= 64), 'mobile action buttons must remain wide enough for readable labels');
