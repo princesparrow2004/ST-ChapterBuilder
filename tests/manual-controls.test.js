@@ -90,3 +90,26 @@ test('chapter summary Lorebook scan toggle is independently applied to injected 
     assert.equal(buildContextChat(chat, state, 'Assistant', true)[0].extra.scan, true);
     assert.equal(buildContextChat(chat, state, 'Assistant', false)[0].extra.scan, false);
 });
+
+test('deleting a scene summary preserves anchors and invalidates an archived chapter rollup', async () => {
+    const { state, chapter, one } = setup(ARCHIVED);
+    one.summary = 'Old scene recap.';
+    const beforeAnchors = one.messageAnchors.map(item => item.id);
+    const { deleteSceneSummary } = await import('../src/core.js');
+    deleteSceneSummary(state, one.id);
+    assert.equal(one.summary, '');
+    assert.deepEqual(one.messageAnchors.map(item => item.id), beforeAnchors);
+    assert.equal(chapter.summaryStale, true);
+    assert.equal(chapter.status, ARCHIVED);
+});
+
+test('chapter summary deletion is safe for active chapters and blocked for archived replacements', async () => {
+    const { state, chapter } = setup(ACTIVE);
+    chapter.summary = 'Draft recap.';
+    const { deleteChapterSummary } = await import('../src/core.js');
+    deleteChapterSummary(state, chapter.id);
+    assert.equal(chapter.summary, '');
+    const archived = setup(ARCHIVED);
+    assert.throws(() => deleteChapterSummary(archived.state, archived.chapter.id), /only valid AI-context replacement/);
+    assert.equal(archived.chapter.summary, 'Previous valid chapter summary.');
+});
