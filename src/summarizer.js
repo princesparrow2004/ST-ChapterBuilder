@@ -143,7 +143,7 @@ export function createSummarizer({
                         `Story time: ${scene.storyTime || 'unknown'}`,
                         `Events: ${(scene.events ?? []).join('; ') || 'none recorded'}`,
                         `Unresolved threads: ${(scene.unresolvedThreads ?? []).join('; ') || 'none recorded'}`,
-                    ].join('\\n'));
+                    ].join('\n'));
                 }
                 if (!sceneSummaries.length) throw new Error('The chapter has no usable scene summaries.');
                 const prompt = `Create a compact chapter rollup from these scene summaries. Preserve essential continuity, character relationships and current presence, major events and decisions, unresolved threads, and the latest known state. Do not invent details. Keep it concise but sufficient for future roleplay.\n\n${sceneSummaries.join('\n\n')}\n\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`;
