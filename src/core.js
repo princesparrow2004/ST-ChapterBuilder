@@ -48,11 +48,25 @@ export function normalizeState(input) {
         if (!['active', 'closing', 'archived'].includes(chapter.status)) chapter.status = 'active';
         if (typeof chapter.summary !== 'string') chapter.summary = '';
         if (typeof chapter.title !== 'string') chapter.title = 'Untitled chapter';
+        if (!Array.isArray(chapter.charactersPresent)) chapter.charactersPresent = [];
+        if (!Array.isArray(chapter.charactersMentioned)) chapter.charactersMentioned = [];
+        if (!Array.isArray(chapter.presenceChanges)) chapter.presenceChanges = [];
+        if (!Array.isArray(chapter.events)) chapter.events = [];
+        if (!Array.isArray(chapter.unresolvedThreads)) chapter.unresolvedThreads = [];
+        if (typeof chapter.location !== 'string') chapter.location = '';
+        if (typeof chapter.storyTime !== 'string') chapter.storyTime = '';
     }
     for (const scene of state.scenes) {
         if (!['active', 'closed'].includes(scene.status)) scene.status = 'closed';
         if (typeof scene.summary !== 'string') scene.summary = '';
         if (typeof scene.title !== 'string') scene.title = 'Untitled scene';
+        if (!Array.isArray(scene.charactersPresent)) scene.charactersPresent = [];
+        if (!Array.isArray(scene.charactersMentioned)) scene.charactersMentioned = [];
+        if (!Array.isArray(scene.presenceChanges)) scene.presenceChanges = [];
+        if (!Array.isArray(scene.events)) scene.events = [];
+        if (!Array.isArray(scene.unresolvedThreads)) scene.unresolvedThreads = [];
+        if (typeof scene.location !== 'string') scene.location = '';
+        if (typeof scene.storyTime !== 'string') scene.storyTime = '';
     }
     if (!state.chapters.some(x => x.id === state.activeChapterId && x.status === ACTIVE)) state.activeChapterId = null;
     if (!state.scenes.some(x => x.id === state.activeSceneId && x.status === ACTIVE)) state.activeSceneId = null;
@@ -194,6 +208,13 @@ export function createChapter(state, title = '') {
         sceneIds: [],
         messageAnchors: [],
         summary: '',
+        charactersPresent: [],
+        charactersMentioned: [],
+        presenceChanges: [],
+        location: '',
+        storyTime: '',
+        events: [],
+        unresolvedThreads: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
@@ -323,27 +344,52 @@ export function replaceArchivedSummary(state, chapterId, summary) {
 
 export function parseSummaryOutput(output) {
     const clean = String(output ?? '')
-        .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '')
-        .replace(/<reasoning\b[^>]*>[\s\S]*?<\/reasoning>/gi, '')
+        .replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '')
+        .replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '')
         .trim();
     if (!clean) throw new Error('The summary response was empty.');
     let parsed;
     try {
         parsed = JSON.parse(clean);
     } catch {
-        const match = clean.match(/\{[\s\S]*\}/);
+        const match = clean.match(/\\{[\\s\\S]*\\}/);
         if (match) {
             try { parsed = JSON.parse(match[0]); } catch { /* validated below */ }
         }
     }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
-        const title = typeof parsed.title === 'string' ? parsed.title.trim() : '';
+        const title = parsed.title === undefined ? '' : parsed.title;
+        if (typeof title !== 'string') throw new Error('Summary title must be a string.');
         if (!summary) throw new Error('Summary JSON is missing a non-empty summary field.');
-        return { title, summary };
+        const arrayFields = ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads'];
+        const result = { title: title.trim(), summary };
+        for (const field of arrayFields) {
+            if (parsed[field] !== undefined && (!Array.isArray(parsed[field]) || parsed[field].some(value => typeof value !== 'string'))) {
+                throw new Error(`Summary field "${field}" must be an array of strings.`);
+            }
+            result[field] = (parsed[field] ?? []).map(value => value.trim()).filter(Boolean);
+        }
+        for (const field of ['location', 'storyTime']) {
+            if (parsed[field] !== undefined && typeof parsed[field] !== 'string') {
+                throw new Error(`Summary field "${field}" must be a string.`);
+            }
+            result[field] = (parsed[field] ?? '').trim();
+        }
+        return result;
     }
-    if (/^\s*[\[{]/.test(clean)) throw new Error('The summary response was not valid JSON.');
-    return { title: '', summary: clean };
+    if (/^\\s*[\\[{]/.test(clean)) throw new Error('The summary response was not valid JSON.');
+    return {
+        title: '',
+        summary: clean,
+        charactersPresent: [],
+        charactersMentioned: [],
+        presenceChanges: [],
+        location: '',
+        storyTime: '',
+        events: [],
+        unresolvedThreads: [],
+    };
 }
 
 export function buildContextChat(chat, state) {
