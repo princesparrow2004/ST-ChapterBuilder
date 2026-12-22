@@ -166,6 +166,7 @@ function getScenarioHints() {
         cards.push(characters[characterIndex]);
     }
     if (context.character && !cards.includes(context.character)) cards.push(context.character);
+    if (context.worldInfo && typeof context.worldInfo === 'object') cards.push(context.worldInfo);
 
     const group = Array.isArray(context.groups)
         ? context.groups.find(item => String(item.id) === String(context.groupId))
@@ -183,7 +184,7 @@ function getScenarioHints() {
             console.debug('[ChapterBuilder] Character scenario metadata could not be normalized.', error);
         }
     }
-    return hints.filter(Boolean).join('\\n').slice(0, 2400);
+    return hints.filter(Boolean).join('\n').slice(0, 2400);
 }
 
 function shouldRunAssessment(localResult, settings) {
