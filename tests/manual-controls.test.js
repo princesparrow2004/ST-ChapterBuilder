@@ -69,8 +69,9 @@ test('chapter split preserves archived status and partitions scene membership', 
 
 test('archived chapter merge combines scenes and retains a fallback summary', () => {
     const { state, chapter, one, two } = setup(ARCHIVED);
-    const second = createChapter(state, 'Chapter B'); second.status = ARCHIVED; second.summary = 'Second chapter recap.';
+    const second = createChapter(state, 'Chapter B');
     const scene = createScene(state, second, 'Scene B'); scene.status = 'closed'; scene.messageAnchors = [{ id: 'm5', fingerprint: 'm5' }];
+    second.status = ARCHIVED; second.summary = 'Second chapter recap.';
     second.messageAnchors = [...scene.messageAnchors];
     const merged = mergeChapters(state, second.id, chapter.id);
     assert.equal(merged.id, chapter.id); assert.deepEqual(merged.sceneIds, [one.id, two.id, scene.id]);
