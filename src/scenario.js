@@ -36,7 +36,11 @@ export function inspectIcaManifest(manifest) {
     if (manifest.formatVersion !== 2 && !(manifest.format === 'nexus-memory-ica-assets' && manifest.formatVersion === 1)) {
         throw new Error('Unsupported ICA manifest version.');
     }
-    const files = Array.isArray(manifest.files) ? manifest.files : [];
+    const files = Array.isArray(manifest.files)
+        ? manifest.files
+        : (manifest.files && typeof manifest.files === 'object'
+            ? Object.entries(manifest.files).map(([key, value]) => typeof value === 'string' ? value : (value?.path ?? key))
+            : []);
     const assets = Array.isArray(manifest.assets) ? manifest.assets : [];
     const paths = new Set();
     for (const file of files) {
@@ -104,6 +108,10 @@ function collectLoreSources(input) {
     const candidates = [
         data?.character_book?.entries,
         input?.character_book?.entries,
+        input?.characterCard?.data?.character_book?.entries,
+        input?.card?.data?.character_book?.entries,
+        input?.extensions?.scenarioImporter?.characterCard?.data?.character_book?.entries,
+        input?.document?.extensions?.scenarioImporter?.characterCard?.data?.character_book?.entries,
         data?.worldInfo?.entries,
         input?.worldInfo?.entries,
         input?.entries,
@@ -206,9 +214,12 @@ export function buildNarrativeHints(scenarioContext, maxChars = 2400) {
     const lines = [];
     if (scenarioContext.scenarioName) lines.push(`Scenario: ${scenarioContext.scenarioName}`);
     if (scenarioContext.characterName) lines.push(`Primary character: ${scenarioContext.characterName}`);
+    if (scenarioContext.description) lines.push(`Scenario background: ${scenarioContext.description.slice(0, 500)}`);
     const entityNames = [...new Set((scenarioContext.entities ?? []).flatMap(entry => [entry.name, ...entry.keys]).filter(Boolean))];
     if (entityNames.length) lines.push(`Known entities/places (awareness only): ${entityNames.join(', ')}`);
     const ruleNames = [...new Set((scenarioContext.rules ?? []).map(entry => entry.name).filter(Boolean))];
     if (ruleNames.length) lines.push(`Relevant world/rule references: ${ruleNames.join(', ')}`);
+    const ruleDetails = (scenarioContext.rules ?? []).map(entry => entry.content ? `${entry.name}: ${entry.content.slice(0, 220)}` : '').filter(Boolean);
+    if (ruleDetails.length) lines.push(`Rule context: ${ruleDetails.join(' | ')}`);
     return lines.join('\n').slice(0, Math.max(0, maxChars));
 }
