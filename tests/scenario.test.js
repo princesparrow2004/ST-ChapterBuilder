@@ -26,6 +26,25 @@ test('Master Character Card V2 lorebook informs entity and rule awareness', () =
     assert.equal(result.createsConversationHistory, false);
 });
 
+test('Standard V2 card and separately imported World Info remain separate inputs', () => {
+    const standardCard = extractScenarioContext({
+        spec: 'chara_card_v2',
+        name: 'Standard card',
+        data: { name: 'Standard card', description: 'No embedded lorebook.' },
+    });
+    assert.equal(standardCard.characterName, 'Standard card');
+    assert.equal(standardCard.loreEntries.length, 0);
+    const worldInfo = extractScenarioContext({
+        entries: {
+            '1': { comment: 'Harbor District', category: 'location', content: 'The docks and warehouses.' },
+            '2': { comment: 'Guild Rule', category: 'rule', content: 'Guild members keep their oaths.' },
+        },
+    });
+    assert.equal(worldInfo.entities[0].name, 'Harbor District');
+    assert.equal(worldInfo.rules[0].name, 'Guild Rule');
+    assert.equal(worldInfo.createsConversationHistory, false);
+});
+
 test('Scenario Importer normalized source fields are read without fabricating chat history', () => {
     const result = extractScenarioContext({
         exportMeta: { title: 'Lunmere Academy', site: 'FixtureSite' },
