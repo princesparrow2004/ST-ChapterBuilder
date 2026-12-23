@@ -792,7 +792,15 @@ function renderPanel() {
         item.append(heading, summary);
         const chapterActions = document.createElement('div');
         chapterActions.className = 'cb-actions';
-        addAction(chapterActions, 'Delete chapter', async () => {\n            if (!globalThis.confirm?.('Delete this chapter and all its scene summaries? Original chat messages will be kept and any messages hidden by ChapterBuilder will be restored.')) return;\n            await restoreChapterMessages(chapter);\n            const latest = getState();\n            deleteChapter(latest, chapter.id);\n            await setState(latest);\n            renderPanel();\n        });\n        addAction(chapterActions, 'Rename chapter', async () => {
+        addAction(chapterActions, 'Delete chapter', async () => {
+            if (!globalThis.confirm?.('Delete this chapter and all its scene summaries? Original chat messages will be kept and any messages hidden by ChapterBuilder will be restored.')) return;
+            await restoreChapterMessages(chapter);
+            const latest = getState();
+            deleteChapter(latest, chapter.id);
+            await setState(latest);
+            renderPanel();
+        });
+        addAction(chapterActions, 'Rename chapter', async () => {
             const value = globalThis.prompt?.('Chapter title', chapter.title);
             if (value === null || value === undefined) return;
             renameChapter(getState(), chapter.id, value);
@@ -870,7 +878,13 @@ function renderPanel() {
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
             if (scene.messageAnchors.length) addAction(sceneActions, scene.summary ? 'Regenerate scene summary' : 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
-            addAction(sceneActions, 'Delete scene', async () => {\n                if (!globalThis.confirm?.('Delete this scene and its summary? Original chat messages will remain in the transcript and AI context.')) return;\n                const latest = getState();\n                deleteScene(latest, scene.id);\n                await persistManualChanges(latest);\n            }, chapter.status === ARCHIVED || chapter.status === 'closing');\n            addAction(sceneActions, 'Rename scene', async () => {
+            addAction(sceneActions, 'Delete scene', async () => {
+                if (!globalThis.confirm?.('Delete this scene and its summary? Original chat messages will remain in the transcript and AI context.')) return;
+                const latest = getState();
+                deleteScene(latest, scene.id);
+                await persistManualChanges(latest);
+            }, chapter.status === ARCHIVED || chapter.status === 'closing');
+            addAction(sceneActions, 'Rename scene', async () => {
                 const value = globalThis.prompt?.('Scene title', scene.title);
                 if (value === null || value === undefined) return;
                 renameScene(getState(), scene.id, value);
@@ -937,7 +951,11 @@ async function mountPanel() {
         const html = await context.renderExtensionTemplateAsync(EXTENSION_FOLDER, 'settings');
         container.insertAdjacentHTML('beforeend', html);
         const root = document.getElementById('chapterbuilder-panel');
-        root?.querySelector('[data-action="scan-now"]')?.addEventListener('click', () => scanCurrentChat().catch(error => notify(error.message, 'error')));\n        root?.querySelector('[data-action="reset-chat"]')?.addEventListener('click', () => {\n            if (!globalThis.confirm?.('Reset ChapterBuilder for this chat? This removes all chapters, scenes and summaries, and unhides messages hidden by ChapterBuilder. Original chat messages will not be deleted.')) return;\n            resetCurrentChat().catch(error => notify(error.message, 'error'));\n        });
+        root?.querySelector('[data-action="scan-now"]')?.addEventListener('click', () => scanCurrentChat().catch(error => notify(error.message, 'error')));
+        root?.querySelector('[data-action="reset-chat"]')?.addEventListener('click', () => {
+            if (!globalThis.confirm?.('Reset ChapterBuilder for this chat? This removes all chapters, scenes and summaries, and unhides messages hidden by ChapterBuilder. Original chat messages will not be deleted.')) return;
+            resetCurrentChat().catch(error => notify(error.message, 'error'));
+        });
         root?.querySelector('[data-action="new-scene"]')?.addEventListener('click', () => {
             createNextScene().catch(error => notify(error.message, 'error'));
         });
