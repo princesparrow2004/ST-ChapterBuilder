@@ -23,7 +23,7 @@ try {
         let anchorCounter = 0;
         const transcript = [
             { name: 'User', is_user: true, mes: 'The party enters the old city.', extra: { chapterBuilderAnchor: 'old-1' } },
-            { name: 'Guard', is_user: false, mes: 'The city gates close.', extra: { chapterBuilderAnchor: 'old-2' } },
+            { name: 'Guard', is_user: false, mes: '---\nThe city gates close.', extra: { chapterBuilderAnchor: 'old-2' } },
             { name: 'User', is_user: true, mes: 'They search for an inn.', extra: { chapterBuilderAnchor: 'active-1' } },
         ];
         const profileCalls = [];
@@ -242,12 +242,12 @@ try {
     assert.equal(result.transcriptMessages.length, 3, 'SillyTavern transcript must remain unchanged');
     assert.deepEqual(result.transcriptMessages, [
         'The party enters the old city.',
-        'The city gates close.',
+        '---\nThe city gates close.',
         'They search for an inn.',
     ]);
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
-    assert.equal(result.initialStatusText, '1 chapter · 1 scene · 1 sub-scene', 'single chapter, scene, and sub-scene counts must use singular labels');
+    assert.equal(result.initialStatusText, '1 chapter · 2 scenes · 2 sub-scenes', 'Scan now must rebuild existing assignments around an explicit scene boundary');
     assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
     assert.equal(result.summaryDeleted, true, 'active chapter summary deletion must clear only the summary after confirmation');
@@ -256,7 +256,7 @@ try {
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
     assert.equal(result.profileCalls.length, 2, 'summary and boundary connection tests must use their selected native Connection Manager profiles');
     assert.equal(result.profileCalls[0].id, 'profile-summary');
-    assert.equal(result.usageRequests, 4, 'the full scan summary calls and both connection tests must be counted against the daily budget');
+    assert.equal(result.usageRequests, 6, 'both scene rollups from the full scan and both connection tests must be counted against the daily budget');
     assert.ok(result.usageTokens > 0, 'estimated token usage must be recorded');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
