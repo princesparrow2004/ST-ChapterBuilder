@@ -27,6 +27,7 @@ const EXTENSION_SETTINGS_KEY = 'chapterBuilder';
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     automaticDetection: true,
+    boundaryAssessmentVersion: 2,
     assessmentMode: 'every-message',
     maxAssessmentsPerHour: 120,
     confirmBoundaries: false,
@@ -61,6 +62,14 @@ function getSettings() {
     const context = getContext();
     context.extensionSettings[EXTENSION_SETTINGS_KEY] ??= structuredClone(DEFAULT_SETTINGS);
     const settings = context.extensionSettings[EXTENSION_SETTINGS_KEY];
+    const assessmentVersion = Number(settings.boundaryAssessmentVersion) || 1;
+    if (assessmentVersion < 2) {
+        if (settings.assessmentMode === 'adaptive') settings.assessmentMode = 'every-message';
+        if (Number(settings.maxAssessmentsPerHour) === 30) settings.maxAssessmentsPerHour = 120;
+        if (Number(settings.dailyRequestLimit) === 80) settings.dailyRequestLimit = 1000;
+        if (Number(settings.dailyTokenLimit) === 80000) settings.dailyTokenLimit = 1000000;
+        settings.boundaryAssessmentVersion = 2;
+    }
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
         if (!(key in settings)) settings[key] = value;
     }
@@ -395,14 +404,17 @@ async function handleNewMessage() {
         try {
             const recentMessages = context.chat.slice(Math.max(0, context.chat.length - 9), context.chat.length - 1);
             const llmBoundary = await assessBoundary(currentMessage, recentMessages, token, getScenarioHints());
-            if (llmBoundary) boundary = {
-                scene: Boolean(llmBoundary.scene),
-                chapter: Boolean(llmBoundary.chapter),
-                reason: llmBoundary.reason || 'LLM boundary assessment',
-                confidence: Number(llmBoundary.confidence) || 0,
-                subScene: Boolean(llmBoundary.subScene),
-                presenceChanges: Array.isArray(llmBoundary.presenceChanges) ? llmBoundary.presenceChanges : [],
-            };
+            if (llmBoundary) {
+                const explicitLocalBoundary = boundary.confidence >= 0.99;
+                boundary = {
+                    scene: explicitLocalBoundary ? boundary.scene : Boolean(llmBoundary.scene),
+                    chapter: explicitLocalBoundary ? boundary.chapter : Boolean(llmBoundary.chapter),
+                    reason: explicitLocalBoundary ? boundary.reason : (llmBoundary.reason || 'LLM boundary assessment'),
+                    confidence: explicitLocalBoundary ? boundary.confidence : (Number(llmBoundary.confidence) || 0),
+                    subScene: explicitLocalBoundary ? false : Boolean(llmBoundary.subScene),
+                    presenceChanges: explicitLocalBoundary ? [] : (Array.isArray(llmBoundary.presenceChanges) ? llmBoundary.presenceChanges : []),
+                };
+            }
         } catch (error) {
             console.debug('[ChapterBuilder] Optional boundary assessment failed; using local signals.', error);
         }
