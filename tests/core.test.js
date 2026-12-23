@@ -350,3 +350,49 @@ test('deleteChapter removes chapter and scene organization while preserving chat
     assert.equal(state.activeChapterId, null);
     assert.equal(state.activeSceneId, null);
 });
+
+
+test('deleteScene removes an active scene and updates chapter membership without touching transcript data', async () => {
+    const { deleteScene } = await import('../src/core.js');
+    const state = createEmptyState();
+    const chapter = createChapter(state, 'Chapter');
+    const first = createScene(state, chapter, 'Scene 1');
+    const second = createScene(state, chapter, 'Scene 2');
+    first.messageAnchors = [{ id: 'a1', fingerprint: 'f1' }];
+    second.messageAnchors = [{ id: 'a2', fingerprint: 'f2' }];
+    chapter.messageAnchors = [...first.messageAnchors, ...second.messageAnchors];
+    const transcript = [{ mes: 'original message', extra: { chapterBuilderAnchor: 'a1' } }];
+    const before = structuredClone(transcript);
+    deleteScene(state, first.id);
+    assert.deepEqual(chapter.sceneIds, [second.id]);
+    assert.deepEqual(chapter.messageAnchors.map(ref => ref.id), ['a2']);
+    assert.equal(state.scenes.some(scene => scene.id === first.id), false);
+    assert.deepEqual(transcript, before);
+});
+
+test('deleteScene refuses to remove a scene from an archived chapter', async () => {
+    const { deleteScene } = await import('../src/core.js');
+    const state = createEmptyState();
+    const chapter = createChapter(state, 'Archived');
+    const scene = createScene(state, chapter);
+    chapter.status = ARCHIVED;
+    assert.throws(() => deleteScene(state, scene.id), /archived chapter/);
+    assert.equal(state.scenes.some(item => item.id === scene.id), true);
+});
+
+test('deleteChapter removes organization records while preserving transcript data', async () => {
+    const { deleteChapter } = await import('../src/core.js');
+    const state = createEmptyState();
+    const chapter = createChapter(state, 'Chapter');
+    const scene = createScene(state, chapter);
+    scene.messageAnchors = [{ id: 'a1', fingerprint: 'f1' }];
+    chapter.messageAnchors = [...scene.messageAnchors];
+    const transcript = [{ mes: 'original message', extra: { chapterBuilderAnchor: 'a1' } }];
+    const before = structuredClone(transcript);
+    deleteChapter(state, chapter.id);
+    assert.equal(state.chapters.length, 0);
+    assert.equal(state.scenes.length, 0);
+    assert.deepEqual(transcript, before);
+    assert.equal(state.activeChapterId, null);
+    assert.equal(state.activeSceneId, null);
+});
