@@ -560,6 +560,11 @@ async function scanCurrentChat() {
         if (label) label.textContent = 'assessed ' + progress + '/' + messages.length + ' messages';
     }
     if (decisions.length !== messages.length) throw new Error('Manual scan did not receive a boundary decision for every source message.');
+    const messageRecords = messages.map((message, index) => {
+        const record = anchors.records.get(message?.extra?.chapterBuilderAnchor);
+        if (!record) throw new Error('A source anchor is missing at scanned message ' + (index + 1) + '.');
+        return record;
+    });
 
     state.scenes = state.scenes.filter(scene => scene.chapterId !== chapter.id);
     chapter.sceneIds = [];
@@ -576,8 +581,7 @@ async function scanCurrentChat() {
 
     for (let index = 0; index < messages.length; index++) {
         const message = messages[index];
-        const record = anchors.records.get(message?.extra?.chapterBuilderAnchor);
-        if (!record) throw new Error('A source anchor is missing at scanned message ' + (index + 1) + '.');
+        const record = messageRecords[index];
         const decision = decisions[index] ?? { scene: false, chapter: false, subScene: false, presenceChanges: [] };
 
         if (decision.chapter && activeScene.messageAnchors.length) {
