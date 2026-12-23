@@ -7,7 +7,10 @@ An independent SillyTavern extension that organizes a chat transcript into scene
 - Chat-scoped scene/chapter state stored in SillyTavern chat metadata.
 - Stable per-message anchors stored in each message's `extra` object; metadata stores anchor references and fingerprints, never duplicated raw transcript text.
 - Message 0 is anchored like every other message.
-- Local scene/chapter boundary signals with optional budget-limited LLM assessment.
+- Explicit chapter → scene → sub-scene → anchored-message hierarchy, with legacy-scene migration and stable-anchor reconciliation.
+- Adaptive scene-boundary assessment for location/task transitions and sub-scene assessment for actual character entrances/exits; mere mentions are not treated as physical presence changes.
+- Anchored character-presence transitions retained per sub-scene, including across manual splits/merges.
+- Ordered sub-scene summaries generated first and rolled up into parent scene summaries, which then feed chapter summaries.
 - Background scene/chapter summary queue using a selected SillyTavern Connection Manager profile through `ConnectionManagerRequestService`, with the active SillyTavern connection as an explicit fallback.
 - Separate selectable connection profiles and connection-test actions for summaries and boundary assessment; API credentials remain managed by SillyTavern.
 - Manual **Scan now** action to reconcile anchors, process newly unassigned messages, and report local boundary suggestions without silently rewriting existing manual scene assignments.
@@ -19,6 +22,7 @@ An independent SillyTavern extension that organizes a chat transcript into scene
 - Prompt interceptor replaces archived originals in the ephemeral prompt chat array; original transcript messages are not deleted or hidden.
 - A scoped internal-call guard prevents ChapterBuilder's own analysis requests from being intercepted recursively.
 - Manual controls for starting scenes/chapters, archiving, regenerating/editing summaries, renaming, splitting, merging, and reassigning scenes/chapters.
+- Nested sub-scene display in the extension panel, including per-sub-scene summaries, anchored message counts, present/mentioned characters, and recorded entrances/exits.
 - Daily request and estimated-token hard limits, optional INR cost caps, configurable per-million input/output pricing, and usage/latency estimates. Monetary estimates are only as accurate as the pricing values entered by the user.
 - Chapter-summary World Info / Lorebook scanning has a dedicated on/off setting; SillyTavern's trigger-keyword matching remains native and unrestricted.
 - ICA execution is deliberately disabled: ChapterBuilder does not render avatars, process portraits, inject avatar markup, or register ICA listeners. ICA/package metadata and assets are preserved/validated only; standalone NexusMemory ICA remains responsible for avatar processing.
@@ -42,7 +46,7 @@ npm run check
 
 ## Verification status
 
-Automated tests cover state transitions, anchor stability and fingerprint recovery, branch/deletion reconciliation, boundary detection, summary validation, queue behavior, Scenario Importer/Exporter data-shape adapters, and the prompt-interceptor contract. The ICA adapter validates manifest metadata and safe package-relative paths; it does not unpack or rewrite ZIP assets. SillyTavern's native card/package import remains responsible for preserving binary assets. A browser E2E workflow checks the extension in a real SillyTavern release server and exercises the actual interceptor with synthetic chat data, the native Connection Manager service contract (mocked provider response), profile selection, manual scanning, summary deletion, budget metering, and responsive styling. It does not validate credentials or make a paid live provider request. SillyTavern's current generation path skips `generate_interceptor` for dry runs, so prompt-preview/token-counter paths remain unfiltered and are explicitly not claimed as verified.
+Automated tests cover state transitions, anchor stability and fingerprint recovery, scene/sub-scene migration and reconciliation, anchored character-presence transitions, scene/sub-scene split and merge behavior, ordered sub-scene summary rollups, boundary classification, summary validation, queue behavior, Scenario Importer/Exporter data-shape adapters, and the prompt-interceptor contract. The current suite passes 52/52 tests; the SillyTavern browser E2E workflow also passes. The ICA adapter validates manifest metadata and safe package-relative paths; it does not unpack or rewrite ZIP assets. SillyTavern's native card/package import remains responsible for preserving binary assets. A browser E2E workflow checks the extension in a real SillyTavern release server and exercises the actual interceptor with synthetic chat data, the native Connection Manager service contract (mocked provider response), profile selection, manual scanning, summary deletion, budget metering, and responsive styling. It does not validate credentials or make a paid live provider request. SillyTavern's current generation path skips `generate_interceptor` for dry runs, so prompt-preview/token-counter paths remain unfiltered and are explicitly not claimed as verified.
 
 ## Design guarantees
 
