@@ -68,3 +68,13 @@ test('Scan now reclassifies existing active-chapter anchors in validated batches
     assert.match(scan, /Previous scene assignments were rebuilt from stable anchors/);
     assert.doesNotMatch(scan, /if \(id && !assigned\.has\(id\)\)/);
 });
+
+test('existing installs migrate the former adaptive defaults to per-message assessment', async () => {
+    const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(indexSource, /boundaryAssessmentVersion: 2/);
+    assert.match(indexSource, /if \(assessmentVersion < 2\)/);
+    assert.match(indexSource, /if \(settings\.assessmentMode === 'adaptive'\) settings\.assessmentMode = 'every-message'/);
+    assert.match(indexSource, /if \(Number\(settings\.maxAssessmentsPerHour\) === 30\) settings\.maxAssessmentsPerHour = 120/);
+    assert.match(indexSource, /if \(Number\(settings\.dailyRequestLimit\) === 80\) settings\.dailyRequestLimit = 1000/);
+    assert.match(indexSource, /if \(Number\(settings\.dailyTokenLimit\) === 80000\) settings\.dailyTokenLimit = 1000000/);
+});
