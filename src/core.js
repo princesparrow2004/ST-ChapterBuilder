@@ -397,7 +397,7 @@ export function detectBoundary(message, previousMessage) {
     const transition = /\b(?:meanwhile|elsewhere|at\s+the\s+same\s+time|later\s+that\s+day|hours?\s+later|the\s+next\s+morning|the\s+following\s+day|back\s+at\s+the|across\s+town|in\s+another\s+part\s+of)\b/i;
     if (transition.test(text)) return { scene: true, chapter: false, subScene: false, reason: 'narrative transition cue', confidence: 0.72 };
     const weak = /\b(?:later|meanwhile|afterwards|some\s+time\s+passed)\b/i.test(text);
-    const presenceOrTaskCue = /\\b(?:enters?|arrives?|joins?|leaves?|exits?|departs?|returns?|comes\\s+back|finishes?|completes?|accomplishes?|begins?|starts?|sets\\s+out|new\\s+objective|next\\s+task|turns\\s+to)\\b/i.test(text);
+    const presenceOrTaskCue = /\b(?:enters?|arrives?|joins?|leaves?|exits?|departs?|returns?|comes\s+back|moves?\s+to|travels?\s+to|heads?\s+to|reaches?|finishes?|completes?|accomplishes?|begins?|starts?|sets\s+out|new\s+objective|next\s+task|turns\s+to)\b/i.test(text);
     if (weak || presenceOrTaskCue) return { scene: false, chapter: false, subScene: false, reason: weak ? 'ambiguous transition cue' : 'possible task or character-presence transition', confidence: weak ? 0.35 : 0.25, needsAssessment: true };
     return { scene: false, chapter: false, subScene: false, reason: '', confidence: 0 };
 }
