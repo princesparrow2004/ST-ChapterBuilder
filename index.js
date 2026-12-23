@@ -451,6 +451,7 @@ async function handleNewMessage() {
 
     if (settings.automaticDetection && boundary.subScene && activeScene) {
         const nextSubScene = createSubScene(activeScene);
+        activeScene.subScenes.push(nextSubScene);
         for (const change of boundary.presenceChanges ?? []) {
             if (!change || typeof change.character !== 'string' || !['enters', 'leaves'].includes(change.action)) continue;
             recordCharacterPresenceTransition(state, activeScene.id, nextSubScene.id, change.character, change.action, currentAnchor);
