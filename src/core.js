@@ -841,3 +841,36 @@ export function deleteChapterSummary(state, chapterId) {
     chapter.updatedAt = state.updatedAt = Date.now();
     return chapter;
 }
+
+export function deleteScene(state, sceneId) {
+    const scene = requireScene(state, sceneId);
+    const chapter = state.chapters.find(item => item.id === scene.chapterId);
+    if (chapter?.status === ARCHIVED) {
+        throw new Error('Cannot delete a scene from an archived chapter. Delete the chapter to restore its messages, or regenerate the chapter summary after reorganizing it.');
+    }
+    state.scenes = state.scenes.filter(item => item.id !== sceneId);
+    if (chapter) {
+        chapter.sceneIds = chapter.sceneIds.filter(id => id !== sceneId);
+        chapter.messageAnchors = chapter.sceneIds.flatMap(id => state.scenes.find(item => item.id === id)?.messageAnchors ?? []);
+        chapter.summary = '';
+        chapter.summaryStale = false;
+        chapter.updatedAt = Date.now();
+    }
+    if (state.activeSceneId === sceneId) {
+        const next = chapter?.sceneIds.map(id => state.scenes.find(item => item.id === id)).find(item => item?.status === ACTIVE);
+        state.activeSceneId = next?.id ?? null;
+    }
+    state.updatedAt = Date.now();
+    return scene;
+}
+
+export function deleteChapter(state, chapterId) {
+    const chapter = requireChapter(state, chapterId);
+    const removedSceneIds = new Set(chapter.sceneIds);
+    state.scenes = state.scenes.filter(scene => !removedSceneIds.has(scene.id));
+    state.chapters = state.chapters.filter(item => item.id !== chapterId);
+    if (state.activeChapterId === chapterId) state.activeChapterId = null;
+    if (state.activeSceneId && removedSceneIds.has(state.activeSceneId)) state.activeSceneId = null;
+    state.updatedAt = Date.now();
+    return chapter;
+}
