@@ -27,16 +27,16 @@ const EXTENSION_SETTINGS_KEY = 'chapterBuilder';
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     automaticDetection: true,
-    assessmentMode: 'adaptive',
-    maxAssessmentsPerHour: 30,
+    assessmentMode: 'every-message',
+    maxAssessmentsPerHour: 120,
     confirmBoundaries: false,
     chapterSummaryScan: true,
     summaryProfileId: '',
     boundaryProfileId: '',
     summarySystemPrompt: '',
     boundarySystemPrompt: '',
-    dailyRequestLimit: 80,
-    dailyTokenLimit: 80000,
+    dailyRequestLimit: 1000,
+    dailyTokenLimit: 1000000,
     dailyCostLimit: 0,
     inputCostPerMillion: 0,
     outputCostPerMillion: 0,
@@ -64,8 +64,8 @@ function getSettings() {
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
         if (!(key in settings)) settings[key] = value;
     }
-    if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'adaptive';
-    settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
+    if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'every-message';
+    settings.maxAssessmentsPerHour = Math.max(0, Math.min(240, Number(settings.maxAssessmentsPerHour) || 0));
     settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
     settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
     settings.dailyCostLimit = Math.max(0, Number(settings.dailyCostLimit) || 0);
@@ -311,7 +311,7 @@ function shouldRunAssessment(localResult, settings) {
 function assessmentBudgetAvailable(settings) {
     const cutoff = Date.now() - 60 * 60 * 1000;
     assessmentTimes = assessmentTimes.filter(time => time > cutoff);
-    if (assessmentTimes.length >= settings.maxAssessmentsPerHour) return false;
+    if (settings.maxAssessmentsPerHour > 0 && assessmentTimes.length >= settings.maxAssessmentsPerHour) return false;
     assessmentTimes.push(Date.now());
     return true;
 }
@@ -393,7 +393,8 @@ async function handleNewMessage() {
     const settings = getSettings();
     if (settings.automaticDetection && previousMessage && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
         try {
-            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token, getScenarioHints());
+            const recentMessages = context.chat.slice(Math.max(0, context.chat.length - 9), context.chat.length - 1);
+            const llmBoundary = await assessBoundary(currentMessage, recentMessages, token, getScenarioHints());
             if (llmBoundary) boundary = {
                 scene: Boolean(llmBoundary.scene),
                 chapter: Boolean(llmBoundary.chapter),
