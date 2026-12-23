@@ -195,6 +195,8 @@ test('boundary detector distinguishes explicit scene and chapter transitions', (
     assert.equal(detectBoundary({ mes: '---\nA new place.' }, previous).scene, true);
     assert.equal(detectBoundary({ mes: '[New Chapter]\nMonths later.' }, previous).chapter, true);
     assert.equal(detectBoundary({ mes: 'Later, he answers.' }, previous).needsAssessment, true);
+    assert.equal(detectBoundary({ mes: 'Mira enters the courtyard.' }, previous).needsAssessment, true);
+    assert.equal(detectBoundary({ mes: 'Mira is mentioned in the letter.' }, previous).needsAssessment, false);
 });
 
 test('summary parser preserves structured presence, location, events, and threads', () => {
