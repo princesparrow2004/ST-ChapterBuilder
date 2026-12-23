@@ -77,6 +77,7 @@ export function normalizeState(input) {
                 charactersPresent: [...scene.charactersPresent],
                 charactersMentioned: [...scene.charactersMentioned],
                 presenceChanges: [...scene.presenceChanges],
+                presenceTransitions: [],
                 events: [...scene.events],
                 location: scene.location,
                 storyTime: scene.storyTime,
@@ -88,7 +89,7 @@ export function normalizeState(input) {
         for (const subScene of scene.subScenes) {
             if (typeof subScene.title !== 'string') subScene.title = 'Untitled sub-scene';
             if (typeof subScene.summary !== 'string') subScene.summary = '';
-            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events']) {
+            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'presenceTransitions', 'events']) {
                 if (!Array.isArray(subScene[field])) subScene[field] = [];
             }
             for (const field of ['location', 'storyTime']) if (typeof subScene[field] !== 'string') subScene[field] = '';
@@ -288,6 +289,7 @@ export function createSubScene(scene, title = '') {
             : [...(scene.charactersPresent ?? [])],
         charactersMentioned: [],
         presenceChanges: [],
+        presenceTransitions: [],
         events: [],
         location: scene.location || '',
         storyTime: '',
@@ -334,7 +336,8 @@ export function recordCharacterPresenceTransition(state, sceneId, subSceneId, ch
     else present.delete(name);
     subScene.charactersPresent = [...present];
     const event = { character: name, action, anchorId: String(anchorId ?? '') || null, at: Date.now() };
-    subScene.presenceChanges.push(event);
+    subScene.presenceTransitions ??= [];
+    subScene.presenceTransitions.push(event);
     subScene.updatedAt = scene.updatedAt = state.updatedAt = Date.now();
     return event;
 }
