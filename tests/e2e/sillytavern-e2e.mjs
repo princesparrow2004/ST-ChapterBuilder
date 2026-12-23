@@ -256,7 +256,7 @@ try {
     assert.equal(result.promptControls, 2, 'summary and boundary prompt editors must be mounted');
     assert.equal(result.profileCalls.length, 2, 'summary and boundary connection tests must use their selected native Connection Manager profiles');
     assert.equal(result.profileCalls[0].id, 'profile-summary');
-    assert.equal(result.usageRequests, 2, 'both connection test requests must be counted against the daily budget');
+    assert.equal(result.usageRequests, 4, 'the full scan summary calls and both connection tests must be counted against the daily budget');
     assert.ok(result.usageTokens > 0, 'estimated token usage must be recorded');
     assert.ok(result.toolbarWidth > 200, 'the primary toolbar must occupy the available mobile panel width');
     assert.equal(result.toolbarColumns.split(' ').length, 2, 'the mobile toolbar must use two equal grid columns');
