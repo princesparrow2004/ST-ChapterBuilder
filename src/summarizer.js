@@ -288,5 +288,50 @@ export function createSummarizer({
         });
     }
 
-    return { summarizeScene, summarizeChapter, assessBoundary, isInternalCall, withInternalCallGuard };
+
+    async function assessBoundaries(messages, previousMessages = [], chatToken = getChatToken(), scenarioHints = '') {
+        return withInternalCallGuard(async () => {
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed before batch boundary assessment.');
+            if (!Array.isArray(messages) || !messages.length) return [];
+            const prior = (Array.isArray(previousMessages) ? previousMessages : [previousMessages]).slice(-8);
+            const prompt = [
+                'Classify each CURRENT message in chronological order against the prior context and earlier current messages. This is a batch assessment; return one result for every current message.',
+                'Return JSON only: {"results":[{"index": number, "scene": boolean, "chapter": boolean, "subScene": boolean, "presenceChanges": [{"character": string, "action": "enters"|"leaves"}], "reason": string, "confidence": number}]}',
+                'A chapter boundary must also be a scene boundary. Create a top-level scene boundary when the physical location changes, the current task/objective is completed, or a clearly separate task/sequence begins. A subScene boundary is required when a character physically enters or leaves the current shared location while the same scene/task continues. Mere mentions, memories, letters, reports, remote communication, backstory, and deceased characters are never physical presence or entrances/exits. Use chronology and recent context; do not rely on keyword cues. Preserve the distinction between a top-level scene and a sub-scene.',
+                'SCENARIO HINTS (not conversation history):',
+                String(scenarioHints ?? '').slice(0, 1800),
+                'PRIOR CONTEXT:',
+                prior.map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-900)}`).join('\\n\\n'),
+                'CURRENT MESSAGES (indexes are zero-based within this batch):',
+                messages.map((item, index) => `[current ${index}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(0, 1800)}`).join('\\n\\n'),
+            ].join('\\n\\n');
+            const result = await runGeneration('boundary-assessment', prompt, 'You are a precise narrative continuity classifier. Follow the JSON schema exactly.');
+            if (!isCurrentChat(chatToken)) throw new Error('Chat changed during batch boundary assessment.');
+            const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
+            const clean = String(raw).replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '').replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '').trim();
+            const match = clean.match(/\\{[\\s\\S]*\\}/);
+            if (!match) throw new Error('Batch boundary assessment returned no JSON object.');
+            const parsed = JSON.parse(match[0]);
+            if (!Array.isArray(parsed.results)) throw new Error('Batch boundary assessment omitted its results array.');
+            const byIndex = new Map();
+            for (const item of parsed.results) {
+                if (!Number.isInteger(item?.index) || item.index < 0 || item.index >= messages.length) continue;
+                if (typeof item.scene !== 'boolean' || typeof item.chapter !== 'boolean' || typeof item.subScene !== 'boolean') continue;
+                byIndex.set(item.index, {
+                    scene: item.scene || item.chapter,
+                    chapter: item.chapter,
+                    subScene: item.subScene && !item.scene && !item.chapter,
+                    presenceChanges: Array.isArray(item.presenceChanges)
+                        ? item.presenceChanges.filter(change => change && typeof change.character === 'string' && ['enters', 'leaves'].includes(change.action)).map(change => ({ character: change.character.trim(), action: change.action })).filter(change => change.character)
+                        : [],
+                    reason: typeof item.reason === 'string' ? item.reason : '',
+                    confidence: Number.isFinite(Number(item.confidence)) ? Math.max(0, Math.min(1, Number(item.confidence))) : 0,
+                });
+            }
+            if (byIndex.size !== messages.length) throw new Error(`Batch boundary assessment returned ${byIndex.size} of ${messages.length} required message decisions.`);
+            return messages.map((_, index) => byIndex.get(index));
+        });
+    }
+
+    return { summarizeScene, summarizeChapter, assessBoundary, assessBoundaries, isInternalCall, withInternalCallGuard };
 }
