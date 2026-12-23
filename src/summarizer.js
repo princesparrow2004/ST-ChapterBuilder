@@ -158,7 +158,7 @@ export function createSummarizer({
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
             target.updatedAt = Date.now();
             await setState(latest);
-            onStatus({ type: 'scene-summary-complete', id: sceneId });
+            await onStatus({ type: 'scene-summary-complete', id: sceneId });
             return result;
         }, { key: `scene:${sceneId}` });
     }
@@ -240,7 +240,7 @@ export function createSummarizer({
             target.updatedAt = Date.now();
             if (!archivedRegeneration && !allowActive) target.status = ARCHIVED;
             await setState(latest);
-            onStatus({ type: archivedRegeneration ? 'chapter-regeneration-complete' : 'chapter-archived', id: chapterId });
+            await onStatus({ type: archivedRegeneration ? 'chapter-regeneration-complete' : 'chapter-archived', id: chapterId });
             return result;
         }, { key: `chapter:${chapterId}` });
     }
