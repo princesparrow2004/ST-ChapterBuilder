@@ -268,7 +268,7 @@ test('character entrance and departure are recorded against the exact sub-scene 
     assert.deepEqual(sub.charactersPresent, ['Mira']);
     recordCharacterPresenceTransition(state, scene.id, sub.id, 'Mira', 'leaves', 'anchor-leave');
     assert.deepEqual(sub.charactersPresent, []);
-    assert.deepEqual(sub.presenceChanges.map(item => [item.character, item.action, item.anchorId]), [
+    assert.deepEqual(sub.presenceTransitions.map(item => [item.character, item.action, item.anchorId]), [
         ['Mira', 'enters', 'anchor-enter'], ['Mira', 'leaves', 'anchor-leave'],
     ]);
 });
