@@ -246,8 +246,12 @@ test('sub-scene splits preserve ordered anchored messages and character presence
     for (const message of chat) addMessageToActiveScene(state, {
         id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message),
     });
+    recordCharacterPresenceTransition(state, scene.id, scene.subScenes[0].id, 'Mira', 'enters', 'sub-1');
+    recordCharacterPresenceTransition(state, scene.id, scene.subScenes[0].id, 'Mira', 'leaves', 'sub-3');
     const second = splitSubSceneAtAnchor(state, scene.id, chat[2].extra.chapterBuilderAnchor, 'Tomas arrives');
     assert.deepEqual(scene.subScenes[0].messageAnchors.map(ref => ref.id), ['sub-1', 'sub-2']);
+    assert.deepEqual(scene.subScenes[0].charactersPresent, ['Mira']);
+    assert.deepEqual(second.presenceTransitions.map(item => item.anchorId), ['sub-3']);
     assert.deepEqual(second.messageAnchors.map(ref => ref.id), ['sub-3', 'sub-4']);
     assert.deepEqual(second.charactersPresent, []);
     assert.throws(() => splitSubSceneAtAnchor(state, scene.id, 'missing-anchor'), /does not belong/);
