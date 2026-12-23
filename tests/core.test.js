@@ -288,3 +288,21 @@ test('scene split and merge preserve sub-scene message membership and order', ()
     const merged = mergeScenes(state, next.id, scene.id);
     assert.deepEqual(merged.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['split-1', 'split-2', 'split-3', 'split-4']);
 });
+
+test('reconciliation repairs missing sub-scene membership and removes deleted anchors', () => {
+    const chat = fixtureChat(['first', 'second', 'third']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `repair-${++i}`; })());
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    for (const message of chat) addMessageToActiveScene(state, {
+        id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message),
+    });
+    scene.subScenes[0].messageAnchors.pop();
+    reconcileState(state, chat);
+    assert.deepEqual(scene.subScenes[0].messageAnchors.map(ref => ref.id), ['repair-1', 'repair-2', 'repair-3']);
+    chat.splice(1, 1);
+    reconcileState(state, chat);
+    assert.deepEqual(scene.messageAnchors.map(ref => ref.id), ['repair-1', 'repair-3']);
+    assert.deepEqual(scene.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['repair-1', 'repair-3']);
+});
