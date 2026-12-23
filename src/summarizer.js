@@ -148,7 +148,7 @@ export function createSummarizer({
                 `Story time: ${item.result.storyTime || 'unknown'}`,
                 `Events: ${item.result.events.join('; ') || 'none recorded'}`,
                 `Unresolved threads: ${item.result.unresolvedThreads.join('; ') || 'none recorded'}`,
-            ].join('\\n')).join('\\n\\n');
+            ].join('\\n')).join('\n\n');
             const result = subSceneResults.length
                 ? await generateSummary(`Create a concise parent scene rollup from these ordered sub-scene summaries. Preserve the sequence of entrances/exits and who was present in each sub-scene. Do not flatten away presence changes or attribute events to absent characters.\\n\\n${rollup}\\n\\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`, chatToken)
                 : await summarizeAnchors(sceneAnchors, `scene "${scene.title}"`, chatToken);
