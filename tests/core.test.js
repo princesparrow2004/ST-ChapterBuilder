@@ -5,7 +5,7 @@ import {
     beginChapterClosing, buildContextChat, createChapter, createEmptyState,
     createScene, detectBoundary, ensureActiveStructure, ensureMessageAnchors,
     failChapterClosing, fingerprintMessage, normalizeState, parseSummaryOutput,
-    reconcileState, replaceArchivedSummary,
+    reconcileState, replaceArchivedSummary, createSubScene, splitSubSceneAtAnchor, recordCharacterPresenceTransition, splitSceneAtAnchor, mergeScenes,
 } from '../src/core.js';
 
 function fixtureChat(texts = ['hello', 'world']) {
@@ -195,6 +195,8 @@ test('boundary detector distinguishes explicit scene and chapter transitions', (
     assert.equal(detectBoundary({ mes: '---\nA new place.' }, previous).scene, true);
     assert.equal(detectBoundary({ mes: '[New Chapter]\nMonths later.' }, previous).chapter, true);
     assert.equal(detectBoundary({ mes: 'Later, he answers.' }, previous).needsAssessment, true);
+    assert.equal(detectBoundary({ mes: 'Mira enters the courtyard.' }, previous).needsAssessment, true);
+    assert.equal(Boolean(detectBoundary({ mes: 'Mira is mentioned in the letter.' }, previous).needsAssessment), false);
 });
 
 test('summary parser preserves structured presence, location, events, and threads', () => {
@@ -224,4 +226,83 @@ test('summary parser strips reasoning tags and validates structured output', () 
     assert.deepEqual(parsed.unresolvedThreads, []);
     assert.throws(() => parseSummaryOutput('{"title":"Missing"}'), /missing/);
     assert.throws(() => parseSummaryOutput('   '), /empty/);
+});
+
+test('legacy scenes migrate into one anchored sub-scene without losing message anchors', () => {
+    const legacy = {
+        version: 1, chapters: [{ id: 'c1', status: 'active', sceneIds: ['s1'], messageAnchors: [] }],
+        scenes: [{ id: 's1', chapterId: 'c1', status: 'active', messageAnchors: [{ id: 'a1', fingerprint: 'fp1' }, { id: 'a2', fingerprint: 'fp2' }] }],
+        activeChapterId: 'c1', activeSceneId: 's1',
+    };
+    const state = normalizeState(legacy);
+    assert.equal(state.scenes[0].subScenes.length, 1);
+    assert.deepEqual(state.scenes[0].subScenes[0].messageAnchors.map(ref => ref.id), ['a1', 'a2']);
+});
+
+test('sub-scene splits preserve ordered anchored messages and character presence', () => {
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    const chat = fixtureChat(['Mira enters the hall.', 'They discuss the map.', 'Tomas arrives.', 'The group studies the map.']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `sub-${++i}`; })());
+    for (const message of chat) addMessageToActiveScene(state, {
+        id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message),
+    });
+    recordCharacterPresenceTransition(state, scene.id, scene.subScenes[0].id, 'Mira', 'enters', 'sub-1');
+    recordCharacterPresenceTransition(state, scene.id, scene.subScenes[0].id, 'Mira', 'leaves', 'sub-3');
+    const second = splitSubSceneAtAnchor(state, scene.id, chat[2].extra.chapterBuilderAnchor, 'Tomas arrives');
+    assert.deepEqual(scene.subScenes[0].messageAnchors.map(ref => ref.id), ['sub-1', 'sub-2']);
+    assert.deepEqual(scene.subScenes[0].charactersPresent, ['Mira']);
+    assert.deepEqual(second.presenceTransitions.map(item => item.anchorId), ['sub-3']);
+    assert.deepEqual(second.messageAnchors.map(ref => ref.id), ['sub-3', 'sub-4']);
+    assert.deepEqual(second.charactersPresent, []);
+    assert.throws(() => splitSubSceneAtAnchor(state, scene.id, 'missing-anchor'), /does not belong/);
+});
+
+test('character entrance and departure are recorded against the exact sub-scene anchor', () => {
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    const sub = scene.subScenes[0];
+    recordCharacterPresenceTransition(state, scene.id, sub.id, 'Mira', 'enters', 'anchor-enter');
+    assert.deepEqual(sub.charactersPresent, ['Mira']);
+    recordCharacterPresenceTransition(state, scene.id, sub.id, 'Mira', 'leaves', 'anchor-leave');
+    assert.deepEqual(sub.charactersPresent, []);
+    assert.deepEqual(sub.presenceTransitions.map(item => [item.character, item.action, item.anchorId]), [
+        ['Mira', 'enters', 'anchor-enter'], ['Mira', 'leaves', 'anchor-leave'],
+    ]);
+});
+
+test('scene split and merge preserve sub-scene message membership and order', () => {
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    const chat = fixtureChat(['one', 'two', 'three', 'four']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `split-${++i}`; })());
+    for (const message of chat) addMessageToActiveScene(state, {
+        id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message),
+    });
+    const next = splitSceneAtAnchor(state, scene.id, chat[2].extra.chapterBuilderAnchor);
+    assert.deepEqual(scene.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['split-1', 'split-2']);
+    assert.deepEqual(next.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['split-3', 'split-4']);
+    const merged = mergeScenes(state, next.id, scene.id);
+    assert.deepEqual(merged.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['split-1', 'split-2', 'split-3', 'split-4']);
+});
+
+test('reconciliation repairs missing sub-scene membership and removes deleted anchors', () => {
+    const chat = fixtureChat(['first', 'second', 'third']);
+    ensureMessageAnchors(chat, (() => { let i = 0; return () => `repair-${++i}`; })());
+    const state = createEmptyState();
+    const chapter = createChapter(state);
+    const scene = createScene(state, chapter);
+    for (const message of chat) addMessageToActiveScene(state, {
+        id: message.extra.chapterBuilderAnchor, fingerprint: fingerprintMessage(message),
+    });
+    scene.subScenes[0].messageAnchors.pop();
+    reconcileState(state, chat);
+    assert.deepEqual(scene.subScenes[0].messageAnchors.map(ref => ref.id), ['repair-1', 'repair-2', 'repair-3']);
+    chat.splice(1, 1);
+    reconcileState(state, chat);
+    assert.deepEqual(scene.messageAnchors.map(ref => ref.id), ['repair-1', 'repair-3']);
+    assert.deepEqual(scene.subScenes.flatMap(sub => sub.messageAnchors.map(ref => ref.id)), ['repair-1', 'repair-3']);
 });

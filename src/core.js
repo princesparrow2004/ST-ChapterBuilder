@@ -68,6 +68,32 @@ export function normalizeState(input) {
         if (!Array.isArray(scene.unresolvedThreads)) scene.unresolvedThreads = [];
         if (typeof scene.location !== 'string') scene.location = '';
         if (typeof scene.storyTime !== 'string') scene.storyTime = '';
+        if (!Array.isArray(scene.subScenes)) {
+            scene.subScenes = [{
+                id: createId('subscene'),
+                title: 'Sub-scene 1',
+                messageAnchors: scene.messageAnchors.map(ref => typeof ref === 'string' ? { id: ref, fingerprint: null } : { ...ref }),
+                summary: '',
+                charactersPresent: [...scene.charactersPresent],
+                charactersMentioned: [...scene.charactersMentioned],
+                presenceChanges: [...scene.presenceChanges],
+                presenceTransitions: [],
+                events: [...scene.events],
+                location: scene.location,
+                storyTime: scene.storyTime,
+                createdAt: scene.createdAt ?? Date.now(),
+                updatedAt: scene.updatedAt ?? Date.now(),
+            }];
+        }
+        scene.subScenes = scene.subScenes.filter(item => item && typeof item.id === 'string' && Array.isArray(item.messageAnchors));
+        for (const subScene of scene.subScenes) {
+            if (typeof subScene.title !== 'string') subScene.title = 'Untitled sub-scene';
+            if (typeof subScene.summary !== 'string') subScene.summary = '';
+            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'presenceTransitions', 'events']) {
+                if (!Array.isArray(subScene[field])) subScene[field] = [];
+            }
+            for (const field of ['location', 'storyTime']) if (typeof subScene[field] !== 'string') subScene[field] = '';
+        }
     }
     if (!state.chapters.some(x => x.id === state.activeChapterId && x.status === ACTIVE)) state.activeChapterId = null;
     if (!state.scenes.some(x => x.id === state.activeSceneId && x.status === ACTIVE)) state.activeSceneId = null;
@@ -167,6 +193,44 @@ export function reconcileState(stateInput, chat) {
         }
         if (next.length !== scene.messageAnchors.length) changed = true;
         scene.messageAnchors = next;
+
+        const assignedSubSceneAnchors = new Set();
+        for (const subScene of scene.subScenes ?? []) {
+            const valid = [];
+            for (const item of subScene.messageAnchors) {
+                const ref = resolveStoredAnchor(item);
+                if (!ref || !present.has(ref.id)) {
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                    continue;
+                }
+                const current = resolved.byId.get(ref.id);
+                if (typeof item === 'object' && item.fingerprint !== current.fingerprint) {
+                    item.fingerprint = current.fingerprint;
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                }
+                if (assignedSubSceneAnchors.has(ref.id)) {
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                    continue;
+                }
+                assignedSubSceneAnchors.add(ref.id);
+                valid.push(typeof item === 'string' ? { id: ref.id, fingerprint: current.fingerprint } : item);
+            }
+            subScene.messageAnchors = valid;
+        }
+        const unassigned = scene.messageAnchors.filter(item => {
+            const id = resolveStoredAnchor(item)?.id;
+            return id && !assignedSubSceneAnchors.has(id);
+        });
+        if (unassigned.length) {
+            if (!Array.isArray(scene.subScenes)) scene.subScenes = [];
+            if (!scene.subScenes.length) scene.subScenes.push(createSubScene(scene, 'Sub-scene 1'));
+            scene.subScenes[scene.subScenes.length - 1].messageAnchors.push(...unassigned.map(item => ({ ...item })));
+            changed = true;
+            changedSceneIds.add(scene.id);
+        }
     }
 
     const changedChapterIds = new Set();
@@ -240,13 +304,95 @@ export function createScene(state, chapter, title = '') {
         storyTime: '',
         events: [],
         unresolvedThreads: [],
+        subScenes: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
+    scene.subScenes.push(createSubScene(scene));
     state.scenes.push(scene);
     chapter.sceneIds.push(scene.id);
     state.activeSceneId = scene.id;
     return scene;
+}
+
+export function createSubScene(scene, title = '') {
+    if (!scene || !Array.isArray(scene.subScenes)) throw new Error('A sub-scene must belong to a scene.');
+    return {
+        id: createId('subscene'),
+        title: String(title || `Sub-scene ${scene.subScenes.length + 1}`),
+        messageAnchors: [],
+        summary: '',
+        charactersPresent: scene.subScenes.length
+            ? [...scene.subScenes[scene.subScenes.length - 1].charactersPresent]
+            : [...(scene.charactersPresent ?? [])],
+        charactersMentioned: [],
+        presenceChanges: [],
+        presenceTransitions: [],
+        events: [],
+        location: scene.location || '',
+        storyTime: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+    };
+}
+
+export function splitSubSceneAtAnchor(state, sceneId, anchorId, title = '') {
+    const scene = state.scenes.find(item => item.id === sceneId);
+    if (!scene) throw new Error('Scene not found.');
+    if (!Array.isArray(scene.subScenes) || !scene.subScenes.length) {
+        scene.subScenes = [createSubScene(scene, 'Sub-scene 1')];
+    }
+    const sourceIndex = scene.subScenes.findIndex(item =>
+        item.messageAnchors.some(ref => resolveStoredAnchor(ref)?.id === anchorId));
+    if (sourceIndex < 0) throw new Error('The split anchor does not belong to this scene.');
+    const source = scene.subScenes[sourceIndex];
+    const anchorIndex = source.messageAnchors.findIndex(ref => resolveStoredAnchor(ref)?.id === anchorId);
+    if (anchorIndex <= 0) throw new Error('A sub-scene split needs at least one earlier message.');
+    const moved = source.messageAnchors.splice(anchorIndex);
+    const movedIds = new Set(moved.map(ref => resolveStoredAnchor(ref)?.id));
+    const movedTransitions = (source.presenceTransitions ?? []).filter(item => movedIds.has(item.anchorId));
+    source.presenceTransitions = (source.presenceTransitions ?? []).filter(item => !movedIds.has(item.anchorId));
+    const next = createSubScene(scene, title);
+    next.messageAnchors = moved;
+    next.presenceTransitions = movedTransitions;
+    const previousPresence = new Set(source.charactersPresent);
+    for (const item of [...movedTransitions].reverse()) {
+        if (item.action === 'enters') previousPresence.delete(item.character);
+        else if (item.action === 'leaves') previousPresence.add(item.character);
+    }
+    source.charactersPresent = [...previousPresence];
+    const nextPresence = new Set(previousPresence);
+    for (const item of movedTransitions) {
+        if (item.action === 'enters') nextPresence.add(item.character);
+        else if (item.action === 'leaves') nextPresence.delete(item.character);
+    }
+    next.charactersPresent = [...nextPresence];
+    next.location = source.location;
+    next.storyTime = source.storyTime;
+    source.updatedAt = next.updatedAt = Date.now();
+    scene.subScenes.splice(sourceIndex + 1, 0, next);
+    scene.summary = '';
+    scene.updatedAt = state.updatedAt = Date.now();
+    const chapter = state.chapters.find(item => item.id === scene.chapterId);
+    if (chapter?.status === ARCHIVED) touchChapterSummary(chapter);
+    return next;
+}
+
+export function recordCharacterPresenceTransition(state, sceneId, subSceneId, character, action, anchorId) {
+    const scene = state.scenes.find(item => item.id === sceneId);
+    const subScene = scene?.subScenes?.find(item => item.id === subSceneId);
+    const name = String(character ?? '').trim();
+    if (!subScene || !name) throw new Error('A valid sub-scene and character are required.');
+    if (!['enters', 'leaves'].includes(action)) throw new Error('Presence action must be enters or leaves.');
+    const present = new Set(subScene.charactersPresent);
+    if (action === 'enters') present.add(name);
+    else present.delete(name);
+    subScene.charactersPresent = [...present];
+    const event = { character: name, action, anchorId: String(anchorId ?? '') || null, at: Date.now() };
+    subScene.presenceTransitions ??= [];
+    subScene.presenceTransitions.push(event);
+    subScene.updatedAt = scene.updatedAt = state.updatedAt = Date.now();
+    return event;
 }
 
 export function ensureActiveStructure(state) {
@@ -268,6 +414,9 @@ export function addMessageToActiveScene(state, anchorRecord) {
     }
     const ref = { id: anchorRecord.id, fingerprint: anchorRecord.fingerprint };
     scene.messageAnchors.push(ref);
+    if (!Array.isArray(scene.subScenes)) scene.subScenes = [createSubScene(scene, 'Sub-scene 1')];
+    if (!scene.subScenes.length) scene.subScenes.push(createSubScene(scene, 'Sub-scene 1'));
+    scene.subScenes[scene.subScenes.length - 1].messageAnchors.push({ ...ref });
     chapter.messageAnchors.push({ ...ref });
     scene.updatedAt = chapter.updatedAt = Date.now();
     state.updatedAt = Date.now();
@@ -284,10 +433,11 @@ export function detectBoundary(message, previousMessage) {
     const strongChapter = /\b(?:several\s+(?:days|weeks|months)\s+later|months?\s+passed|years?\s+later|the\s+following\s+(?:week|month|year))\b/i.test(text);
     if (strongChapter) return { scene: true, chapter: true, reason: 'major time transition', confidence: 0.9 };
     const transition = /\b(?:meanwhile|elsewhere|at\s+the\s+same\s+time|later\s+that\s+day|hours?\s+later|the\s+next\s+morning|the\s+following\s+day|back\s+at\s+the|across\s+town|in\s+another\s+part\s+of)\b/i;
-    if (transition.test(text)) return { scene: true, chapter: false, reason: 'narrative transition cue', confidence: 0.72 };
+    if (transition.test(text)) return { scene: true, chapter: false, subScene: false, reason: 'narrative transition cue', confidence: 0.72 };
     const weak = /\b(?:later|meanwhile|afterwards|some\s+time\s+passed)\b/i.test(text);
-    if (weak) return { scene: false, chapter: false, reason: 'ambiguous transition cue', confidence: 0.35, needsAssessment: true };
-    return { scene: false, chapter: false, reason: '', confidence: 0 };
+    const presenceOrTaskCue = /\b(?:enters?|arrives?|joins?|leaves?|exits?|departs?|returns?|comes\s+back|moves?\s+to|travels?\s+to|heads?\s+to|reaches?|finishes?|completes?|accomplishes?|begins?|starts?|sets\s+out|new\s+objective|next\s+task|turns\s+to)\b/i.test(text);
+    if (weak || presenceOrTaskCue) return { scene: false, chapter: false, subScene: false, reason: weak ? 'ambiguous transition cue' : 'possible task or character-presence transition', confidence: weak ? 0.35 : 0.25, needsAssessment: true };
+    return { scene: false, chapter: false, subScene: false, reason: '', confidence: 0 };
 }
 
 export function closeScene(state, summary = '') {
@@ -554,12 +704,28 @@ export function splitSceneAtAnchor(state, sceneId, firstAnchorOfNewScene, title 
     const index = scene.messageAnchors.findIndex(item => resolveStoredAnchor(item)?.id === firstAnchorOfNewScene);
     if (index <= 0) throw new Error('Choose a message after the first message to start the new scene.');
     const moved = scene.messageAnchors.splice(index);
+    const movedIds = new Set(moved.map(item => resolveStoredAnchor(item)?.id));
+    const movedSubScenes = [];
+    for (const subScene of scene.subScenes ?? []) {
+        const remaining = [];
+        const transferred = [];
+        for (const ref of subScene.messageAnchors) {
+            (movedIds.has(resolveStoredAnchor(ref)?.id) ? transferred : remaining).push(ref);
+        }
+        subScene.messageAnchors = remaining;
+        if (transferred.length) {
+            const transferredTransitions = (subScene.presenceTransitions ?? []).filter(item => movedIds.has(item.anchorId));
+            subScene.presenceTransitions = (subScene.presenceTransitions ?? []).filter(item => !movedIds.has(item.anchorId));
+            movedSubScenes.push({ ...subScene, id: createId('subscene'), messageAnchors: transferred, presenceTransitions: transferredTransitions });
+        }
+    }
     const next = {
         ...scene,
         id: createId('scene'),
         title: String(title || `Scene ${state.scenes.length + 1}`),
         status: scene.status,
         messageAnchors: moved,
+        subScenes: movedSubScenes.length ? movedSubScenes : [createSubScene({ subScenes: [] }, 'Sub-scene 1')],
         summary: '',
         charactersPresent: [], charactersMentioned: [], presenceChanges: [],
         location: '', storyTime: '', events: [], unresolvedThreads: [],
@@ -588,6 +754,7 @@ export function mergeScenes(state, sourceSceneId, targetSceneId) {
     const earlier = targetIndex <= sourceIndex ? target : source;
     const later = earlier === target ? source : target;
     earlier.messageAnchors.push(...later.messageAnchors);
+    earlier.subScenes = [...(earlier.subScenes ?? []), ...(later.subScenes ?? [])];
     if (source.status === ACTIVE || target.status === ACTIVE) earlier.status = ACTIVE;
     else earlier.status = 'closed';
     earlier.summary = '';

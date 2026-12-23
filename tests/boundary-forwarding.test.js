@@ -27,3 +27,13 @@ test('boundary assessment forwards the chat token and scenario hints to the summ
         'the summarizer must include bounded scenario hints in its assessment prompt',
     );
 });
+
+test('boundary classifier distinguishes top-level scene changes from sub-scene presence changes', async () => {
+    const summarizerSource = await readFile(new URL('../src/summarizer.js', import.meta.url), 'utf8');
+    const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(summarizerSource, /"subScene": boolean/);
+    assert.ok(summarizerSource.includes('"presenceChanges": [{"character": string, "action": "enters"|"leaves"}]'));
+    assert.match(summarizerSource, /A character merely mentioned, remembered, heard remotely, or described elsewhere is NOT entering or leaving/);
+    assert.match(indexSource, /boundary\.subScene && activeScene/);
+    assert.match(indexSource, /recordCharacterPresenceTransition\(state, activeScene\.id, nextSubScene\.id/);
+});

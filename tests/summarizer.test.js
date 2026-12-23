@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSummarizer } from '../src/summarizer.js';
 import { SerialQueue } from '../src/queue.js';
-import { createEmptyState, createChapter, createScene, addMessageToActiveScene, ARCHIVED, CLOSING } from '../src/core.js';
+import { createEmptyState, createChapter, createScene, createSubScene, addMessageToActiveScene, ARCHIVED, CLOSING } from '../src/core.js';
 
 function setup(status = ARCHIVED) {
     const state = createEmptyState();
@@ -83,4 +83,26 @@ test('stale background results are rejected after a chat switch', async () => {
     await assert.rejects(task, /Chat changed/);
     assert.equal(fixture.chapter.summary, 'Previous valid summary.');
     assert.equal(fixture.chapter.status, ARCHIVED);
+});
+
+test('scene summaries roll up ordered sub-scene summaries instead of flattening their transcripts', async () => {
+    const fixture = setup(ARCHIVED);
+    const secondMessage = {
+        name: 'Tomas', is_user: false, mes: 'Tomas enters the chamber.',
+        extra: { chapterBuilderAnchor: 'source-2' },
+    };
+    fixture.context.chat.push(secondMessage);
+    const secondSubScene = createSubScene(fixture.scene, 'Tomas arrives');
+    secondSubScene.messageAnchors.push({ id: 'source-2', fingerprint: 'fingerprint-2' });
+    secondSubScene.charactersPresent = ['Tomas'];
+    fixture.scene.subScenes.push(secondSubScene);
+    await fixture.summarizer.summarizeScene(fixture.scene.id);
+    assert.equal(fixture.prompts.length, 3, 'two sub-scenes and one parent scene rollup are summarized');
+    assert.match(fixture.prompts[0], /travelers arrive at the old city gates/);
+    assert.doesNotMatch(fixture.prompts[0], /Tomas enters the chamber/);
+    assert.match(fixture.prompts[1], /Tomas enters the chamber/);
+    assert.match(fixture.prompts[2], /ordered sub-scene summaries/);
+    assert.match(fixture.prompts[2], /Tomas/);
+    assert.ok(fixture.scene.subScenes.every(item => item.summary));
+    assert.equal(fixture.scene.summary, 'The travelers reach the old city.');
 });

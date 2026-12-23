@@ -247,7 +247,7 @@ try {
     ]);
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
-    assert.equal(result.initialStatusText, '1 chapter · 1 scene', 'single chapter and scene counts must use singular labels');
+    assert.equal(result.initialStatusText, '1 chapter · 1 scene · 1 sub-scene', 'single chapter, scene, and sub-scene counts must use singular labels');
     assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
     assert.equal(result.summaryDeleted, true, 'active chapter summary deletion must clear only the summary after confirmation');
