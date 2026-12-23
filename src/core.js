@@ -68,6 +68,31 @@ export function normalizeState(input) {
         if (!Array.isArray(scene.unresolvedThreads)) scene.unresolvedThreads = [];
         if (typeof scene.location !== 'string') scene.location = '';
         if (typeof scene.storyTime !== 'string') scene.storyTime = '';
+        if (!Array.isArray(scene.subScenes)) {
+            scene.subScenes = [{
+                id: createId('subscene'),
+                title: 'Sub-scene 1',
+                messageAnchors: scene.messageAnchors.map(ref => typeof ref === 'string' ? { id: ref, fingerprint: null } : { ...ref }),
+                summary: '',
+                charactersPresent: [...scene.charactersPresent],
+                charactersMentioned: [...scene.charactersMentioned],
+                presenceChanges: [...scene.presenceChanges],
+                events: [...scene.events],
+                location: scene.location,
+                storyTime: scene.storyTime,
+                createdAt: scene.createdAt ?? Date.now(),
+                updatedAt: scene.updatedAt ?? Date.now(),
+            }];
+        }
+        scene.subScenes = scene.subScenes.filter(item => item && typeof item.id === 'string' && Array.isArray(item.messageAnchors));
+        for (const subScene of scene.subScenes) {
+            if (typeof subScene.title !== 'string') subScene.title = 'Untitled sub-scene';
+            if (typeof subScene.summary !== 'string') subScene.summary = '';
+            for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events']) {
+                if (!Array.isArray(subScene[field])) subScene[field] = [];
+            }
+            for (const field of ['location', 'storyTime']) if (typeof subScene[field] !== 'string') subScene[field] = '';
+        }
     }
     if (!state.chapters.some(x => x.id === state.activeChapterId && x.status === ACTIVE)) state.activeChapterId = null;
     if (!state.scenes.some(x => x.id === state.activeSceneId && x.status === ACTIVE)) state.activeSceneId = null;
@@ -240,13 +265,78 @@ export function createScene(state, chapter, title = '') {
         storyTime: '',
         events: [],
         unresolvedThreads: [],
+        subScenes: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
+    scene.subScenes.push(createSubScene(scene));
     state.scenes.push(scene);
     chapter.sceneIds.push(scene.id);
     state.activeSceneId = scene.id;
     return scene;
+}
+
+export function createSubScene(scene, title = '') {
+    if (!scene || !Array.isArray(scene.subScenes)) throw new Error('A sub-scene must belong to a scene.');
+    return {
+        id: createId('subscene'),
+        title: String(title || `Sub-scene ${scene.subScenes.length + 1}`),
+        messageAnchors: [],
+        summary: '',
+        charactersPresent: scene.subScenes.length
+            ? [...scene.subScenes[scene.subScenes.length - 1].charactersPresent]
+            : [...(scene.charactersPresent ?? [])],
+        charactersMentioned: [],
+        presenceChanges: [],
+        events: [],
+        location: scene.location || '',
+        storyTime: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+    };
+}
+
+export function splitSubSceneAtAnchor(state, sceneId, anchorId, title = '') {
+    const scene = state.scenes.find(item => item.id === sceneId);
+    if (!scene) throw new Error('Scene not found.');
+    if (!Array.isArray(scene.subScenes) || !scene.subScenes.length) {
+        scene.subScenes = [createSubScene(scene, 'Sub-scene 1')];
+    }
+    const sourceIndex = scene.subScenes.findIndex(item =>
+        item.messageAnchors.some(ref => resolveStoredAnchor(ref)?.id === anchorId));
+    if (sourceIndex < 0) throw new Error('The split anchor does not belong to this scene.');
+    const source = scene.subScenes[sourceIndex];
+    const anchorIndex = source.messageAnchors.findIndex(ref => resolveStoredAnchor(ref)?.id === anchorId);
+    if (anchorIndex <= 0) throw new Error('A sub-scene split needs at least one earlier message.');
+    const moved = source.messageAnchors.splice(anchorIndex);
+    const next = createSubScene(scene, title);
+    next.messageAnchors = moved;
+    next.charactersPresent = [...source.charactersPresent];
+    next.location = source.location;
+    next.storyTime = source.storyTime;
+    source.updatedAt = next.updatedAt = Date.now();
+    scene.subScenes.splice(sourceIndex + 1, 0, next);
+    scene.summary = '';
+    scene.updatedAt = state.updatedAt = Date.now();
+    const chapter = state.chapters.find(item => item.id === scene.chapterId);
+    if (chapter?.status === ARCHIVED) touchChapterSummary(chapter);
+    return next;
+}
+
+export function recordCharacterPresenceTransition(state, sceneId, subSceneId, character, action, anchorId) {
+    const scene = state.scenes.find(item => item.id === sceneId);
+    const subScene = scene?.subScenes?.find(item => item.id === subSceneId);
+    const name = String(character ?? '').trim();
+    if (!subScene || !name) throw new Error('A valid sub-scene and character are required.');
+    if (!['enters', 'leaves'].includes(action)) throw new Error('Presence action must be enters or leaves.');
+    const present = new Set(subScene.charactersPresent);
+    if (action === 'enters') present.add(name);
+    else present.delete(name);
+    subScene.charactersPresent = [...present];
+    const event = { character: name, action, anchorId: String(anchorId ?? '') || null, at: Date.now() };
+    subScene.presenceChanges.push(event);
+    subScene.updatedAt = scene.updatedAt = state.updatedAt = Date.now();
+    return event;
 }
 
 export function ensureActiveStructure(state) {
@@ -268,6 +358,9 @@ export function addMessageToActiveScene(state, anchorRecord) {
     }
     const ref = { id: anchorRecord.id, fingerprint: anchorRecord.fingerprint };
     scene.messageAnchors.push(ref);
+    if (!Array.isArray(scene.subScenes)) scene.subScenes = [createSubScene(scene, 'Sub-scene 1')];
+    if (!scene.subScenes.length) scene.subScenes.push(createSubScene(scene, 'Sub-scene 1'));
+    scene.subScenes[scene.subScenes.length - 1].messageAnchors.push({ ...ref });
     chapter.messageAnchors.push({ ...ref });
     scene.updatedAt = chapter.updatedAt = Date.now();
     state.updatedAt = Date.now();
