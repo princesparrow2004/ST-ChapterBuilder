@@ -647,12 +647,24 @@ export function splitSceneAtAnchor(state, sceneId, firstAnchorOfNewScene, title 
     const index = scene.messageAnchors.findIndex(item => resolveStoredAnchor(item)?.id === firstAnchorOfNewScene);
     if (index <= 0) throw new Error('Choose a message after the first message to start the new scene.');
     const moved = scene.messageAnchors.splice(index);
+    const movedIds = new Set(moved.map(item => resolveStoredAnchor(item)?.id));
+    const movedSubScenes = [];
+    for (const subScene of scene.subScenes ?? []) {
+        const remaining = [];
+        const transferred = [];
+        for (const ref of subScene.messageAnchors) {
+            (movedIds.has(resolveStoredAnchor(ref)?.id) ? transferred : remaining).push(ref);
+        }
+        subScene.messageAnchors = remaining;
+        if (transferred.length) movedSubScenes.push({ ...subScene, id: createId('subscene'), messageAnchors: transferred });
+    }
     const next = {
         ...scene,
         id: createId('scene'),
         title: String(title || `Scene ${state.scenes.length + 1}`),
         status: scene.status,
         messageAnchors: moved,
+        subScenes: movedSubScenes.length ? movedSubScenes : [createSubScene({ subScenes: [] }, 'Sub-scene 1')],
         summary: '',
         charactersPresent: [], charactersMentioned: [], presenceChanges: [],
         location: '', storyTime: '', events: [], unresolvedThreads: [],
@@ -681,6 +693,7 @@ export function mergeScenes(state, sourceSceneId, targetSceneId) {
     const earlier = targetIndex <= sourceIndex ? target : source;
     const later = earlier === target ? source : target;
     earlier.messageAnchors.push(...later.messageAnchors);
+    earlier.subScenes = [...(earlier.subScenes ?? []), ...(later.subScenes ?? [])];
     if (source.status === ACTIVE || target.status === ACTIVE) earlier.status = ACTIVE;
     else earlier.status = 'closed';
     earlier.summary = '';
