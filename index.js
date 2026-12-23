@@ -644,7 +644,7 @@ function renderPanel() {
     const usageLabel = root.querySelector('[data-usage-status]');
     if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens · ₹${(usage.estimatedCost || 0).toFixed(4)} estimated`;
     const subSceneCount = state.scenes.reduce((total, scene) => total + (scene.subScenes?.length ?? 0), 0);
-    status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'} · ${subSceneCount} sub-scenes`;
+    status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'} · ${subSceneCount} ${subSceneCount === 1 ? 'sub-scene' : 'sub-scenes'}`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
         const item = document.createElement('section');
