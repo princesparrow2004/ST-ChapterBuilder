@@ -21,7 +21,12 @@ try {
         document.head.append(style);
         const originalGetContext = window.SillyTavern.getContext;
         const scanErrors = [];
-        window.toastr = { ...(window.toastr ?? {}), error: message => scanErrors.push(String(message)) };
+        const scanSuccesses = [];
+        window.toastr = {
+            ...(window.toastr ?? {}),
+            error: message => scanErrors.push(String(message)),
+            success: message => scanSuccesses.push(String(message)),
+        };
         let anchorCounter = 0;
         const transcript = [
             { name: 'User', is_user: true, mes: 'The party enters the old city.', extra: { chapterBuilderAnchor: 'old-1' } },
@@ -107,9 +112,7 @@ try {
         // refreshes scene summaries. Wait for the rebuilt state instead of a
         // fixed 25ms that can observe the pre-scan panel on slower CI runners.
         const scanStartedAt = Date.now();
-        while (Date.now() - scanStartedAt < 10000) {
-            const scannedState = context.chatMetadata.stChapterBuilder;
-            if (scannedState?.scenes?.filter(scene => scene.chapterId === scannedState.activeChapterId).length >= 2) break;
+        while (!scanSuccesses.some(message => message.includes('Full rescan complete')) && Date.now() - scanStartedAt < 15000) {
             await new Promise(resolve => setTimeout(resolve, 25));
         }
         const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
@@ -200,6 +203,7 @@ try {
         const output = {
             initialStatusText: document.querySelector('#chapterbuilder-panel [data-status]')?.textContent ?? '',
             scanErrors,
+            scanSuccesses,
             toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
@@ -252,7 +256,6 @@ try {
         .evaluate(toolbar => getComputedStyle(toolbar).gridTemplateColumns);
     assert.equal(narrowToolbarColumns.split(' ').length, 1, 'the toolbar must fall back to one column at 340px and below');
 
-    console.log('ChapterBuilder scan diagnostics:', JSON.stringify(result.scanErrors));
     assert.equal(result.interceptorLoaded, true, 'the extension interceptor must load in the SillyTavern browser');
     assert.equal(result.aborted, false, 'valid archived state must not abort generation');
     assert.equal(result.promptMessages.length, 2, 'two archived messages must collapse to one summary plus the active message');
