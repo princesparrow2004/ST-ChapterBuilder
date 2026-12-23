@@ -248,7 +248,7 @@ export function createSummarizer({
             const prompt = [
                 'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
                 'Return JSON only: {"scene": boolean, "chapter": boolean, "reason": string, "confidence": number}.',
-                'A chapter boundary must also be a scene boundary. Be conservative; ordinary movement or dialogue is not automatically a scene change.',
+                'A chapter boundary must also be a scene boundary. A scene boundary is required for a location change or when a distinct task/objective is completed and another begins. A subScene boundary is for an actual character entrance or departure within the same scene; do not create a top-level scene for that alone. A character merely mentioned, remembered, heard remotely, or described elsewhere is NOT entering or leaving. Be conservative and use only clearly supported transitions.',
                 'SCENARIO AWARENESS (lorebook/entity hints only; this is not conversation history):',
                 String(scenarioHints ?? '').slice(0, 2400),
                 'PREVIOUS MESSAGE:',
@@ -267,12 +267,16 @@ export function createSummarizer({
             const match = clean.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Boundary assessment returned no JSON object.');
             const parsed = JSON.parse(match[0]);
-            if (typeof parsed.scene !== 'boolean' || typeof parsed.chapter !== 'boolean') {
+            if (typeof parsed.scene !== 'boolean' || typeof parsed.chapter !== 'boolean' || (parsed.subScene !== undefined && typeof parsed.subScene !== 'boolean')) {
                 throw new Error('Boundary assessment schema is invalid.');
             }
             return {
                 scene: parsed.scene || parsed.chapter,
                 chapter: parsed.chapter,
+                subScene: Boolean(parsed.subScene) && !parsed.scene && !parsed.chapter,
+                presenceChanges: Array.isArray(parsed.presenceChanges)
+                    ? parsed.presenceChanges.filter(item => item && typeof item.character === 'string' && ['enters', 'leaves'].includes(item.action)).map(item => ({ character: item.character.trim(), action: item.action })).filter(item => item.character)
+                    : [],
                 reason: typeof parsed.reason === 'string' ? parsed.reason : '',
                 confidence: Number.isFinite(Number(parsed.confidence))
                     ? Math.max(0, Math.min(1, Number(parsed.confidence)))
