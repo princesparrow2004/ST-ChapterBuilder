@@ -582,7 +582,7 @@ async function scanCurrentChat() {
     let chapter = state.chapters.find(item => item.id === state.activeChapterId && item.status === 'active');
     if (!chapter) chapter = ensureActiveStructure(state).chapter;
     const previousChapter = preScanState.chapters.find(item => item.id === chapter.id);
-    const chapterAnchorRefs = (chapter.messageAnchors ?? []).map(ref => ref);
+    const chapterAnchorRefs = chapter.messageAnchors.map(ref => ref);
     const storedRefs = [
         ...(previousChapter?.messageAnchors ?? []),
         ...chapterAnchorRefs,
