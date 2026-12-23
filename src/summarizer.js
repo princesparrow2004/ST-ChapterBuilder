@@ -247,7 +247,7 @@ export function createSummarizer({
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before boundary assessment.');
             const prompt = [
                 'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
-                'Return JSON only: {"scene": boolean, "chapter": boolean, "reason": string, "confidence": number}.',
+                'Return JSON only: {"scene": boolean, "chapter": boolean, "subScene": boolean, "presenceChanges": [{"character": string, "action": "enters"|"leaves"}], "reason": string, "confidence": number}.',
                 'A chapter boundary must also be a scene boundary. A scene boundary is required for a location change or when a distinct task/objective is completed and another begins. A subScene boundary is for an actual character entrance or departure within the same scene; do not create a top-level scene for that alone. A character merely mentioned, remembered, heard remotely, or described elsewhere is NOT entering or leaving. Be conservative and use only clearly supported transitions.',
                 'SCENARIO AWARENESS (lorebook/entity hints only; this is not conversation history):',
                 String(scenarioHints ?? '').slice(0, 2400),
