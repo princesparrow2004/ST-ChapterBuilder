@@ -224,6 +224,13 @@ try {
             numberInputColor: getComputedStyle(document.querySelector('#chapterbuilder-panel input[type="number"]')).color,
             primaryButtonBackground: getComputedStyle(document.querySelector('#chapterbuilder-panel [data-action="new-scene"]')).backgroundColor,
         };
+        context.chat[0].is_hidden = true;
+        context.chat[0].extra.chapterBuilderHiddenByExtension = true;
+        document.querySelector('[data-action="reset-chat"]')?.click();
+        await new Promise(resolve => setTimeout(resolve, 30));
+        output.resetClearedState = context.chatMetadata.stChapterBuilder.chapters.length === 0 && context.chatMetadata.stChapterBuilder.scenes.length === 0;
+        output.resetRestoredMessage = context.chat[0].is_hidden === false && !context.chat[0].extra.chapterBuilderHiddenByExtension;
+
         extension.onDisable();
         window.SillyTavern.getContext = originalGetContext;
         return output;
@@ -248,8 +255,12 @@ try {
     assert.equal(result.summaryMarker, 'chapter-old');
     assert.equal(result.extensionPanelMounted, true, 'the settings panel must mount in SillyTavern');
     assert.equal(result.initialStatusText, '1 chapter · 2 scenes · 2 sub-scenes', 'Scan now must rebuild existing assignments around an explicit scene boundary');
-    assert.equal(result.toolbarButtons.length, 4, 'manual scan and all three chapter toolbar actions must be present');
+    assert.equal(result.toolbarButtons.length, 5, 'manual scan, reset, and three chapter toolbar actions must be present');
     assert.equal(result.scanButton, true, 'manual Scan now action must be mounted');
+    assert.ok(result.manualControls.includes('Delete chapter'), 'chapter deletion control must be available');
+    assert.ok(result.manualControls.includes('Delete scene'), 'scene deletion control must be available');
+    assert.equal(result.resetClearedState, true, 'Reset chat must clear ChapterBuilder organization data');
+    assert.equal(result.resetRestoredMessage, true, 'Reset chat must unhide messages hidden by ChapterBuilder');
     assert.equal(result.summaryDeleted, true, 'active chapter summary deletion must clear only the summary after confirmation');
     assert.equal(result.connectionProfileControls, 2, 'summary and boundary profile selectors must be mounted');
     assert.equal(result.budgetControls, 5, 'daily request, token, cost cap, and input/output price controls must be mounted');
