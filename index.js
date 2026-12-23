@@ -27,16 +27,17 @@ const EXTENSION_SETTINGS_KEY = 'chapterBuilder';
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     automaticDetection: true,
-    assessmentMode: 'adaptive',
-    maxAssessmentsPerHour: 30,
+    boundaryAssessmentVersion: 2,
+    assessmentMode: 'every-message',
+    maxAssessmentsPerHour: 120,
     confirmBoundaries: false,
     chapterSummaryScan: true,
     summaryProfileId: '',
     boundaryProfileId: '',
     summarySystemPrompt: '',
     boundarySystemPrompt: '',
-    dailyRequestLimit: 80,
-    dailyTokenLimit: 80000,
+    dailyRequestLimit: 1000,
+    dailyTokenLimit: 1000000,
     dailyCostLimit: 0,
     inputCostPerMillion: 0,
     outputCostPerMillion: 0,
@@ -61,11 +62,19 @@ function getSettings() {
     const context = getContext();
     context.extensionSettings[EXTENSION_SETTINGS_KEY] ??= structuredClone(DEFAULT_SETTINGS);
     const settings = context.extensionSettings[EXTENSION_SETTINGS_KEY];
+    const assessmentVersion = Number(settings.boundaryAssessmentVersion) || 1;
+    if (assessmentVersion < 2) {
+        if (settings.assessmentMode === 'adaptive') settings.assessmentMode = 'every-message';
+        if (Number(settings.maxAssessmentsPerHour) === 30) settings.maxAssessmentsPerHour = 120;
+        if (Number(settings.dailyRequestLimit) === 80) settings.dailyRequestLimit = 1000;
+        if (Number(settings.dailyTokenLimit) === 80000) settings.dailyTokenLimit = 1000000;
+        settings.boundaryAssessmentVersion = 2;
+    }
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
         if (!(key in settings)) settings[key] = value;
     }
-    if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'adaptive';
-    settings.maxAssessmentsPerHour = Math.max(0, Math.min(60, Number(settings.maxAssessmentsPerHour) || 0));
+    if (!['adaptive', 'every-message', 'local-only'].includes(settings.assessmentMode)) settings.assessmentMode = 'every-message';
+    settings.maxAssessmentsPerHour = Math.max(0, Math.min(240, Number(settings.maxAssessmentsPerHour) || 0));
     settings.dailyRequestLimit = Math.max(0, Math.min(10000, Number(settings.dailyRequestLimit) || 0));
     settings.dailyTokenLimit = Math.max(0, Math.min(5000000, Number(settings.dailyTokenLimit) || 0));
     settings.dailyCostLimit = Math.max(0, Number(settings.dailyCostLimit) || 0);
@@ -311,7 +320,7 @@ function shouldRunAssessment(localResult, settings) {
 function assessmentBudgetAvailable(settings) {
     const cutoff = Date.now() - 60 * 60 * 1000;
     assessmentTimes = assessmentTimes.filter(time => time > cutoff);
-    if (assessmentTimes.length >= settings.maxAssessmentsPerHour) return false;
+    if (settings.maxAssessmentsPerHour > 0 && assessmentTimes.length >= settings.maxAssessmentsPerHour) return false;
     assessmentTimes.push(Date.now());
     return true;
 }
@@ -393,15 +402,19 @@ async function handleNewMessage() {
     const settings = getSettings();
     if (settings.automaticDetection && previousMessage && shouldRunAssessment(boundary, settings) && assessmentBudgetAvailable(settings)) {
         try {
-            const llmBoundary = await assessBoundary(currentMessage, previousMessage, token, getScenarioHints());
-            if (llmBoundary) boundary = {
-                scene: Boolean(llmBoundary.scene),
-                chapter: Boolean(llmBoundary.chapter),
-                reason: llmBoundary.reason || 'LLM boundary assessment',
-                confidence: Number(llmBoundary.confidence) || 0,
-                subScene: Boolean(llmBoundary.subScene),
-                presenceChanges: Array.isArray(llmBoundary.presenceChanges) ? llmBoundary.presenceChanges : [],
-            };
+            const recentMessages = context.chat.slice(Math.max(0, context.chat.length - 9), context.chat.length - 1);
+            const llmBoundary = await assessBoundary(currentMessage, recentMessages, token, getScenarioHints());
+            if (llmBoundary) {
+                const explicitLocalBoundary = boundary.confidence >= 0.99;
+                boundary = {
+                    scene: explicitLocalBoundary ? boundary.scene : Boolean(llmBoundary.scene),
+                    chapter: explicitLocalBoundary ? boundary.chapter : Boolean(llmBoundary.chapter),
+                    reason: explicitLocalBoundary ? boundary.reason : (llmBoundary.reason || 'LLM boundary assessment'),
+                    confidence: explicitLocalBoundary ? boundary.confidence : (Number(llmBoundary.confidence) || 0),
+                    subScene: explicitLocalBoundary ? false : Boolean(llmBoundary.subScene),
+                    presenceChanges: explicitLocalBoundary ? [] : (Array.isArray(llmBoundary.presenceChanges) ? llmBoundary.presenceChanges : []),
+                };
+            }
         } catch (error) {
             console.debug('[ChapterBuilder] Optional boundary assessment failed; using local signals.', error);
         }
@@ -512,45 +525,114 @@ async function scanCurrentChat() {
     const anchors = persistAnchorChanges();
     const reconciled = reconcileState(getState(), context.chat);
     const state = reconciled.state;
-    const assigned = new Set(state.scenes.flatMap(scene => scene.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id)));
-    let added = 0;
-    let suggestions = 0;
-    const chaptersToSummarize = [];
-    let previous = null;
-    for (const message of context.chat) {
+    updateChapterAnchorsFromScenes(state);
+
+    let chapter = state.chapters.find(item => item.id === state.activeChapterId && item.status === 'active');
+    if (!chapter) chapter = ensureActiveStructure(state).chapter;
+    const chapterAnchorIds = new Set(chapter.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id));
+    const messages = context.chat.filter(message => chapterAnchorIds.has(message?.extra?.chapterBuilderAnchor));
+    if (!messages.length) throw new Error('The active chapter has no resolvable source messages to scan.');
+
+    // Reassess the existing active chapter. Do not change scene membership until
+    // every batch has returned a complete, validated decision set.
+    const batchSize = 16;
+    const decisions = [];
+    const settings = getSettings();
+    const useLlm = settings.assessmentMode !== 'local-only';
+    for (let offset = 0; offset < messages.length; offset += batchSize) {
         if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
-        const id = message?.extra?.chapterBuilderAnchor;
-        const record = anchors.records.get(id);
-        if (id && !assigned.has(id) && record) {
-            const boundary = previous ? detectBoundary(message, previous) : { scene: false, chapter: false };
-            const active = state.scenes.find(scene => scene.id === state.activeSceneId && scene.status === 'active');
-            if (boundary.chapter && active?.messageAnchors.length) {
-                const closing = beginChapterClosing(state);
-                if (closing) {
-                    chaptersToSummarize.push(closing.id);
-                    const next = createChapter(state);
-                    createScene(state, next);
-                }
-            } else if (boundary.scene && active?.messageAnchors.length) {
-                closeScene(state);
-                const chapter = state.chapters.find(item => item.id === state.activeChapterId) ?? ensureActiveStructure(state).chapter;
-                createScene(state, chapter);
+        const batch = messages.slice(offset, offset + batchSize);
+        const firstIndex = context.chat.indexOf(batch[0]);
+        const prior = context.chat.slice(Math.max(0, firstIndex - 8), firstIndex);
+        let batchResults;
+        if (useLlm) {
+            if (!assessmentBudgetAvailable(settings)) {
+                throw new Error('Manual scan paused before changing scene assignments: the hourly boundary-assessment limit (' + settings.maxAssessmentsPerHour + ') has been reached. Increase it or set it to 0 for unlimited assessments, then scan again.');
             }
-            addMessageToActiveScene(state, record);
-            assigned.add(id);
-            added++;
-        } else if (id && previous && assigned.has(id)) {
-            const boundary = detectBoundary(message, previous);
-            if (boundary.scene || boundary.chapter) suggestions++;
+            batchResults = await runtime.summarizer.assessBoundaries(batch, prior, token, getScenarioHints());
+        } else {
+            batchResults = batch.map((message, index) => detectBoundary(message, index ? batch[index - 1] : prior.at(-1)));
         }
-        previous = message;
+        if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
+        const protectedResults = batchResults.map((decision, index) => {
+            const local = detectBoundary(batch[index], index ? batch[index - 1] : prior.at(-1));
+            return local.confidence >= 0.99 ? local : decision;
+        });
+        decisions.push(...protectedResults);
+        const progress = Math.min(offset + batch.length, messages.length);
+        const label = document.querySelector('#chapterbuilder-panel [data-queue-status]');
+        if (label) label.textContent = 'assessed ' + progress + '/' + messages.length + ' messages';
     }
+    if (decisions.length !== messages.length) throw new Error('Manual scan did not receive a boundary decision for every source message.');
+    const messageRecords = messages.map((message, index) => {
+        const record = anchors.records.get(message?.extra?.chapterBuilderAnchor);
+        if (!record) throw new Error('A source anchor is missing at scanned message ' + (index + 1) + '.');
+        return record;
+    });
+
+    state.scenes = state.scenes.filter(scene => scene.chapterId !== chapter.id);
+    chapter.sceneIds = [];
+    chapter.messageAnchors = [];
+    chapter.summaryStale = Boolean(chapter.summary);
+    state.activeSceneId = null;
+
+    const createdSceneIds = [];
+    const chaptersToSummarize = [];
+    let currentChapter = chapter;
+    let activeScene = createScene(state, currentChapter, 'Scene 1');
+    createdSceneIds.push(activeScene.id);
+    let sceneNumber = 1;
+
+    for (let index = 0; index < messages.length; index++) {
+        const message = messages[index];
+        const record = messageRecords[index];
+        const decision = decisions[index] ?? { scene: false, chapter: false, subScene: false, presenceChanges: [] };
+
+        if (decision.chapter && activeScene.messageAnchors.length) {
+            const closing = beginChapterClosing(state);
+            if (closing) chaptersToSummarize.push(closing.id);
+            currentChapter = createChapter(state);
+            sceneNumber = 1;
+            activeScene = createScene(state, currentChapter, 'Scene ' + sceneNumber);
+            createdSceneIds.push(activeScene.id);
+        } else if (decision.scene && activeScene.messageAnchors.length) {
+            closeScene(state);
+            sceneNumber++;
+            activeScene = createScene(state, currentChapter, 'Scene ' + sceneNumber);
+            createdSceneIds.push(activeScene.id);
+        } else if (decision.subScene && activeScene.messageAnchors.length) {
+            const nextSubScene = createSubScene(activeScene);
+            activeScene.subScenes.push(nextSubScene);
+            for (const change of decision.presenceChanges ?? []) {
+                if (!change || typeof change.character !== 'string' || !['enters', 'leaves'].includes(change.action)) continue;
+                recordCharacterPresenceTransition(state, activeScene.id, nextSubScene.id, change.character, change.action, record.id);
+            }
+        }
+
+        addMessageToActiveScene(state, record);
+    }
+
     updateChapterAnchorsFromScenes(state);
     await setState(state);
     if (anchors.changed) scheduleAnchorSave();
-    for (const chapterId of chaptersToSummarize) runtime.summarizer.summarizeChapter(chapterId).catch(error => notify('Manual scan found a chapter boundary, but its summary failed: ' + error.message, 'warning'));
+
+    for (const sceneId of createdSceneIds) {
+        try {
+            await runtime.summarizer.summarizeScene(sceneId);
+        } catch (error) {
+            console.warn('[ChapterBuilder] Scene summary refresh failed after full rescan.', error);
+        }
+    }
+    for (const chapterId of chaptersToSummarize) {
+        runtime.summarizer.summarizeChapter(chapterId).catch(error => {
+            notify('A detected chapter boundary could not be archived yet: ' + error.message, 'warning');
+        });
+    }
+
     renderPanel();
-    notify(`Manual scan complete: ${context.chat.length} messages checked, ${added} newly assigned, ${suggestions} existing boundary suggestions found. Existing scene assignments were preserved.`, 'success');
+    const sceneCount = createdSceneIds.length;
+    const subSceneCount = state.scenes.filter(scene => createdSceneIds.includes(scene.id)).reduce((total, scene) => total + scene.subScenes.length, 0);
+    notify('Full rescan complete: ' + messages.length + ' existing messages reassessed into ' + sceneCount + ' scenes and ' + subSceneCount + ' sub-scenes. Previous scene assignments were rebuilt from stable anchors.', 'success');
 }
 
 async function regenerateArchivedChapter(chapterId) {

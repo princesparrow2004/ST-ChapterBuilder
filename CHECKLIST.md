@@ -15,12 +15,13 @@
 
 ## Current implementation evidence
 
-- [x] Chapter → scene → sub-scene → anchored-message storage and legacy-scene migration are implemented.
+- [x] Chapter → scene → sub-scene → anchored-message storage and legacy-scene migration are implemented; **narrative boundary quality remains unverified**.
 - [x] Sub-scene anchor membership is reconciled after source-message edits/deletions; missing membership is repaired without duplicating transcript text.
-- [x] Anchored character entrance/exit transitions are kept separate from model-generated prose metadata and preserved during sub-scene splits.
-- [x] Ordered sub-scene summaries are generated before parent scene rollups; chapter summaries continue to roll up parent scenes.
-- [x] Regression suite passes **52/52** tests, and the SillyTavern browser E2E workflow passed for PR #12.
-- [ ] Large-chat narrative-quality evaluation and Android/Termux live testing remain outstanding; passing automated tests do not mark those tasks complete.
+- [x] Anchored character entrance/exit transitions are stored separately from model-generated prose metadata and preserved during sub-scene splits; **accuracy of the model's presence decisions remains under evaluation**.
+- [x] Ordered sub-scene summaries are generated before parent scene rollups; chapter summaries continue to roll up parent scenes. Presence accuracy and summary quality still require large-chat evaluation.
+- [x] Regression suite passes **59/59** tests on the fix branch. SillyTavern browser E2E passes for PR #13, including a full-rescan explicit-scene-boundary check.
+- [ ] Re-run the user's 1,389-message Lunmere chat through the new full-history scan and inspect scene boundaries, physical-presence lists, deceased-character exclusion, and summary quality. Automated tests alone do not satisfy this acceptance test.
+- [ ] Android/Termux live testing remains outstanding.
 
 ## 1. Product requirements
 
@@ -33,18 +34,20 @@
 - [ ] Provide user controls to inspect, correct, and reorganize scenes and chapters; archived chapters remain archived during summary correction/regeneration.
 - [ ] Keep the extension independent of Nexus Memory and other memory extensions.
 
+- [x] Add batch assessment for full-history scans, requiring a complete validated decision for every message before changing any scene assignments.
+
 ## 2. Scene detection and lifecycle
 
 - [ ] Identify scene-boundary signals: location changes, time jumps, participant changes, explicit scene breaks, and meaningful narrative transitions.
-- [x] Model each scene as a coherent narrative task/sequence, with ordered **sub-scenes** for changes in who is physically present. A confirmed character entrance or exit starts a new sub-scene within the current scene; do not create a new top-level scene solely because someone enters or leaves.
-- [x] Track the present-character set per sub-scene, distinguishing actual entrances/exits from characters merely being mentioned, referenced remotely, or discussed in narration. Preserve the transition point using stable message anchors so character-specific secrets and who-knows-what context remain correctly scoped.
-- [x] End the current top-level scene and begin the next scene when its narrative task/objective is completed, the group moves to a different location, or a clearly separate task/sequence begins. A location change is a top-level scene boundary even if most characters remain present.
+- [ ] Model each scene as a coherent narrative task/sequence, with ordered **sub-scenes** for changes in who is physically present. A confirmed character entrance or exit starts a new sub-scene within the current scene; do not create a new top-level scene solely because someone enters or leaves. Storage exists; real-chat classification quality is not yet accepted.
+- [ ] Track the present-character set per sub-scene, distinguishing actual entrances/exits from characters merely being mentioned, referenced remotely, deceased, or discussed in narration. Anchors are stored, but false-positive presence must be eliminated in real-chat evaluation.
+- [ ] End the current top-level scene and begin the next scene when its narrative task/objective is completed, the group moves to a different location, or a clearly separate task/sequence begins. A location change is a top-level scene boundary even if most characters remain present. Full-history reassessment is implemented; accuracy remains unverified.
 - [ ] Treat time jumps and explicit scene breaks as candidate top-level scene boundaries; use narrative continuity to decide whether a time jump continues the same task or starts a distinct scene.
 - [x] Store sub-scene summaries/metadata separately from the parent scene summary; roll them up into the parent scene without losing entrance/exit order, character presence, or secret-relevant context. Chapter summaries must then roll up the parent scenes.
 - [x] Make the hierarchy explicit: **chapter → scene → sub-scene → anchored messages**. Do not flatten sub-scenes back into one undifferentiated event list when generating scene or chapter summaries.
 - [ ] Use recent conversational context to distinguish a genuine scene transition from an ordinary action or character movement.
-- [x] Detect a likely boundary automatically without requiring the user to close every scene manually.
-- [ ] Assess every newly added or changed message for possible scene-boundary evidence; this per-message assessment must not require an LLM call if a cheaper local check is sufficient.
+- [ ] Detect scene and sub-scene boundaries automatically with acceptable accuracy; automatic LLM assessment now runs on every new message by default, but narrative-quality acceptance is pending.
+- [x] Assess every newly added or changed message for possible scene-boundary evidence. The default now performs per-message LLM assessment with recent context and configurable budgets; narrative-quality acceptance on the user's real chat remains pending.
 - [ ] Use an adaptive, cost-aware strategy: cheap local signals on every message, then invoke the configured LLM when evidence, uncertainty, or a scheduled check justifies it; support batching/debouncing, caching, cooldowns, and a configurable per-chat cost/usage budget.
 - [ ] Permit users to enable LLM assessment on every message when their chosen model, connection, latency, and usage budget make it reasonable; never make this an unconditional expensive default.
 - [ ] Keep automatic detection enabled as the normal intended workflow; manual-only detection may be offered as a user-selected policy, not imposed as a workaround for implementation cost.
@@ -62,11 +65,11 @@
 
 ## 3. Scene summaries and metadata
 
-- [x] Generate a concise, information-dense summary when a scene is finalized; this summary is a context-preservation record, not a reason to resend the original archived messages to the AI.
-- [x] Record present characters, distinguishing actual presence from characters merely mentioned; track supported entrances, exits, and presence changes within the scene.
-- [x] Record location and in-story time/date when supported by the conversation.
-- [x] Capture important events, decisions, revelations, and unresolved developments.
-- [x] Avoid inventing details; represent unknown or uncertain metadata as unknown/uncertain.
+- [ ] Generate a concise, information-dense summary when a scene is finalized; summary generation exists, but large-scene factual accuracy and character presence must pass the real-chat evaluation.
+- [ ] Record present characters, distinguishing actual presence from characters merely mentioned or deceased; track supported entrances, exits, and presence changes within the scene.
+- [ ] Record location and in-story time/date accurately for each scene/sub-scene; verify against the real chat.
+- [ ] Capture important events, decisions, revelations, and unresolved developments without flattening multiple tasks into one scene.
+- [ ] Avoid inventing details; represent unknown or uncertain metadata as unknown/uncertain. Verify this with the real-chat evaluation.
 - [ ] Allow users to edit summaries, titles, character lists, and other metadata.
 - [ ] Regenerate summaries when source messages materially change.
 - [x] Keep summaries linked to their source message anchors for traceability.

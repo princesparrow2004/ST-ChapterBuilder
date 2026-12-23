@@ -106,3 +106,52 @@ test('scene summaries roll up ordered sub-scene summaries instead of flattening 
     assert.ok(fixture.scene.subScenes.every(item => item.summary));
     assert.equal(fixture.scene.summary, 'The travelers reach the old city.');
 });
+
+test('sub-scene summary prompt rejects deceased and merely mentioned characters as present', async () => {
+    const fixture = setup(ARCHIVED);
+    fixture.context.chat[0].mes = "Kaito says his brother died years ago. He remembers him while speaking with Hana.";
+    await fixture.summarizer.summarizeScene(fixture.scene.id);
+    assert.match(fixture.prompts[0], /charactersPresent must contain only people physically present at this specific location/);
+    assert.match(fixture.prompts[0], /Anyone identified as dead\/deceased\/killed in the current timeline must not be listed as present/);
+    assert.match(fixture.prompts[0], /Put absent, deceased, historical, or remotely communicating people in charactersMentioned/);
+});
+
+test('boundary assessment uses recent multi-message context for task, location, and presence decisions', async () => {
+    const fixture = setup(ARCHIVED);
+    fixture.context.generateRaw = async ({ prompt }) => {
+        fixture.prompts.push(prompt);
+        return JSON.stringify({ scene: false, chapter: false, subScene: true, presenceChanges: [{ character: 'Mira', action: 'enters' }], reason: 'Mira physically enters the room', confidence: 0.94 });
+    };
+    const previous = [
+        { name: 'Julian', mes: 'Julian and Hana continue their discussion in the library.' },
+        { name: 'Hana', mes: 'The research task is still underway.' },
+    ];
+    const result = await fixture.summarizer.assessBoundary({ mes: 'Mira enters the library.' }, previous, 'chat-A', '');
+    assert.equal(result.subScene, true);
+    assert.deepEqual(result.presenceChanges, [{ character: 'Mira', action: 'enters' }]);
+    assert.match(fixture.prompts.at(-1), /Julian and Hana continue their discussion/);
+    assert.match(fixture.prompts.at(-1), /The research task is still underway/);
+    assert.match(fixture.prompts.at(-1), /A character merely mentioned, remembered, discussed, named in a letter/);
+});
+
+test('batched boundary assessment returns one validated decision per message in order', async () => {
+    const fixture = setup(ARCHIVED);
+    fixture.context.generateRaw = async ({ prompt }) => {
+        fixture.prompts.push(prompt);
+        return JSON.stringify({ results: [
+            { index: 0, scene: false, chapter: false, subScene: false, presenceChanges: [], reason: 'same scene', confidence: 0.8 },
+            { index: 1, scene: true, chapter: false, subScene: false, presenceChanges: [], reason: 'new location', confidence: 0.95 },
+        ] });
+    };
+    const messages = [
+        { name: 'Julian', mes: 'Julian finishes the discussion in the library.' },
+        { name: 'Hana', mes: 'At the Shardwood, Hana begins a separate expedition.' },
+    ];
+    const results = await fixture.summarizer.assessBoundaries(messages, [{ name: 'Julian', mes: 'They were in the library.' }], 'chat-A', '');
+    assert.equal(results.length, 2);
+    assert.equal(results[0].scene, false);
+    assert.equal(results[1].scene, true);
+    assert.match(fixture.prompts.at(-1), /CURRENT MESSAGES/);
+    assert.match(fixture.prompts.at(-1), /Julian finishes the discussion/);
+    assert.match(fixture.prompts.at(-1), /Hana begins a separate expedition/);
+});
