@@ -16,7 +16,7 @@ import {
     reconcileState,
     closeScene,
     createSubScene, recordCharacterPresenceTransition,
-    renameChapter, renameScene, editChapterSummary, editSceneSummary, deleteChapterSummary, deleteSceneSummary,
+    renameChapter, renameScene, editChapterSummary, editSceneSummary, deleteChapterSummary, deleteSceneSummary, deleteChapter, deleteScene,
     reassignScene, splitSceneAtAnchor, mergeScenes, splitChapterBeforeScene, mergeChapters,
 } from './src/core.js';
 import { SerialQueue } from './src/queue.js';
@@ -189,6 +189,54 @@ async function setState(state) {
     if (!context.chatMetadata || typeof context.chatMetadata !== 'object') throw new Error('No active chat metadata is available.');
     context.chatMetadata[STATE_KEY] = normalizeState(state);
     await context.saveMetadata();
+}
+
+function anchorIds(items = []) {
+    return new Set(items.map(ref => typeof ref === 'string' ? ref : ref?.id).filter(Boolean));
+}
+
+async function restoreChapterMessages(chapter) {
+    const context = getContext();
+    const ids = anchorIds(chapter?.messageAnchors);
+    let changed = false;
+    for (const message of context.chat ?? []) {
+        if (!ids.has(message?.extra?.chapterBuilderAnchor) || !message?.extra?.chapterBuilderHiddenByExtension) continue;
+        message.is_hidden = false;
+        delete message.extra.chapterBuilderHiddenByExtension;
+        changed = true;
+    }
+    if (changed) await context.saveChat();
+}
+
+async function syncArchivedMessageVisibility(chapterId) {
+    const context = getContext();
+    const chapter = getState().chapters.find(item => item.id === chapterId);
+    if (!chapter || chapter.status !== ARCHIVED || !chapter.summary?.trim()) return;
+    const ids = anchorIds(chapter.messageAnchors);
+    let changed = false;
+    for (const message of context.chat ?? []) {
+        if (!ids.has(message?.extra?.chapterBuilderAnchor)) continue;
+        message.extra ??= {};
+        if (message.is_hidden === true) continue;
+        message.extra.chapterBuilderHiddenByExtension = true;
+        message.is_hidden = true;
+        changed = true;
+    }
+    if (changed) await context.saveChat();
+}
+
+async function resetCurrentChat() {
+    const context = getContext();
+    const state = getState();
+    for (const message of context.chat ?? []) {
+        if (!message?.extra?.chapterBuilderHiddenByExtension) continue;
+        message.is_hidden = false;
+        delete message.extra.chapterBuilderHiddenByExtension;
+    }
+    await context.saveChat();
+    await setState(createEmptyState());
+    renderPanel();
+    notify('ChapterBuilder reset: summaries and chapter/scene organization cleared; hidden messages restored.', 'success');
 }
 
 function scheduleAnchorSave() {
@@ -744,6 +792,14 @@ function renderPanel() {
         item.append(heading, summary);
         const chapterActions = document.createElement('div');
         chapterActions.className = 'cb-actions';
+        addAction(chapterActions, 'Delete chapter', async () => {
+            if (!globalThis.confirm?.('Delete this chapter and all its scene summaries? Original chat messages will be kept and any messages hidden by ChapterBuilder will be restored.')) return;
+            await restoreChapterMessages(chapter);
+            const latest = getState();
+            deleteChapter(latest, chapter.id);
+            await setState(latest);
+            renderPanel();
+        });
         addAction(chapterActions, 'Rename chapter', async () => {
             const value = globalThis.prompt?.('Chapter title', chapter.title);
             if (value === null || value === undefined) return;
@@ -822,6 +878,12 @@ function renderPanel() {
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
             if (scene.messageAnchors.length) addAction(sceneActions, scene.summary ? 'Regenerate scene summary' : 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
+            addAction(sceneActions, 'Delete scene', async () => {
+                if (!globalThis.confirm?.('Delete this scene and its summary? Original chat messages will remain in the transcript and AI context.')) return;
+                const latest = getState();
+                deleteScene(latest, scene.id);
+                await persistManualChanges(latest);
+            }, chapter.status === ARCHIVED || chapter.status === 'closing');
             addAction(sceneActions, 'Rename scene', async () => {
                 const value = globalThis.prompt?.('Scene title', scene.title);
                 if (value === null || value === undefined) return;
@@ -890,6 +952,10 @@ async function mountPanel() {
         container.insertAdjacentHTML('beforeend', html);
         const root = document.getElementById('chapterbuilder-panel');
         root?.querySelector('[data-action="scan-now"]')?.addEventListener('click', () => scanCurrentChat().catch(error => notify(error.message, 'error')));
+        root?.querySelector('[data-action="reset-chat"]')?.addEventListener('click', () => {
+            if (!globalThis.confirm?.('Reset ChapterBuilder for this chat? This removes all chapters, scenes and summaries, and unhides messages hidden by ChapterBuilder. Original chat messages will not be deleted.')) return;
+            resetCurrentChat().catch(error => notify(error.message, 'error'));
+        });
         root?.querySelector('[data-action="new-scene"]')?.addEventListener('click', () => {
             createNextScene().catch(error => notify(error.message, 'error'));
         });
@@ -1031,7 +1097,14 @@ function installRuntime() {
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
             generate: generateWithConfiguredConnection,
             getSystemPrompt: (kind, fallback) => { const s = getSettings(); return kind === 'boundary-assessment' ? (s.boundarySystemPrompt || fallback) : (s.summarySystemPrompt || fallback); },
-            onStatus: status => {
+            onStatus: async status => {
+                if (status.type === 'chapter-archived' || status.type === 'chapter-regeneration-complete') {
+                    try { await syncArchivedMessageVisibility(status.id); }
+                    catch (error) {
+                        console.error('[ChapterBuilder] Could not hide summarized chapter messages.', error);
+                        notify('Chapter summary is ready, but message hiding failed. Original messages remain available.', 'warning');
+                    }
+                }
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
                 if (label) label.textContent = status.type.replaceAll('-', ' ');
