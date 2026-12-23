@@ -107,6 +107,7 @@ export function createSummarizer({
                 id: item.id,
                 title: item.title,
                 anchors: [...item.messageAnchors],
+                presenceTransitions: structuredClone(item.presenceTransitions ?? []),
             }));
             const subSceneResults = [];
             for (const sub of subSceneSnapshots) {
@@ -131,6 +132,7 @@ export function createSummarizer({
                 sub.summary = item.result.summary;
                 if (item.result.title) sub.title = item.result.title;
                 for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'location', 'storyTime']) {
+                    if (field === 'charactersPresent' && (sub.presenceTransitions?.length ?? 0) > 0) continue;
                     sub[field] = item.result[field] ?? (Array.isArray(sub[field]) ? [] : '');
                 }
                 sub.updatedAt = Date.now();
@@ -138,7 +140,8 @@ export function createSummarizer({
             const rollup = subSceneResults.map((item, index) => [
                 `## ${index + 1}. ${item.title}`,
                 `Summary: ${item.result.summary}`,
-                `Present characters: ${item.result.charactersPresent.join(', ') || 'unknown'}`,
+                `Present characters: ${(target.subScenes.find(sub => sub.id === item.id)?.charactersPresent ?? item.result.charactersPresent).join(', ') || 'unknown'}`,
+                `Anchored presence transitions: ${item.presenceTransitions.map(change => `${change.character} ${change.action} at ${change.anchorId ?? 'unknown anchor'}`).join('; ') || 'none recorded'}`,
                 `Mentioned characters: ${item.result.charactersMentioned.join(', ') || 'unknown'}`,
                 `Presence changes: ${item.result.presenceChanges.join('; ') || 'none recorded'}`,
                 `Location: ${item.result.location || 'unknown'}`,
