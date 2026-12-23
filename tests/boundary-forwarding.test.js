@@ -33,7 +33,7 @@ test('boundary classifier distinguishes top-level scene changes from sub-scene p
     const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
     assert.match(summarizerSource, /"subScene": boolean/);
     assert.ok(summarizerSource.includes('"presenceChanges": [{"character": string, "action": "enters"|"leaves"}]'));
-    assert.match(summarizerSource, /A character merely mentioned, remembered, heard remotely, or described elsewhere is NOT entering or leaving/);
+    assert.match(summarizerSource, /A character merely mentioned, remembered, discussed, named in a letter, heard remotely, described in backstory, or stated to be deceased is NOT physically present/);
     assert.match(indexSource, /boundary\.subScene && activeScene/);
     assert.match(indexSource, /recordCharacterPresenceTransition\(state, activeScene\.id, nextSubScene\.id/);
 });
