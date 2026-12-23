@@ -193,6 +193,44 @@ export function reconcileState(stateInput, chat) {
         }
         if (next.length !== scene.messageAnchors.length) changed = true;
         scene.messageAnchors = next;
+
+        const assignedSubSceneAnchors = new Set();
+        for (const subScene of scene.subScenes ?? []) {
+            const valid = [];
+            for (const item of subScene.messageAnchors) {
+                const ref = resolveStoredAnchor(item);
+                if (!ref || !present.has(ref.id)) {
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                    continue;
+                }
+                const current = resolved.byId.get(ref.id);
+                if (typeof item === 'object' && item.fingerprint !== current.fingerprint) {
+                    item.fingerprint = current.fingerprint;
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                }
+                if (assignedSubSceneAnchors.has(ref.id)) {
+                    changed = true;
+                    changedSceneIds.add(scene.id);
+                    continue;
+                }
+                assignedSubSceneAnchors.add(ref.id);
+                valid.push(typeof item === 'string' ? { id: ref.id, fingerprint: current.fingerprint } : item);
+            }
+            subScene.messageAnchors = valid;
+        }
+        const unassigned = scene.messageAnchors.filter(item => {
+            const id = resolveStoredAnchor(item)?.id;
+            return id && !assignedSubSceneAnchors.has(id);
+        });
+        if (unassigned.length) {
+            if (!Array.isArray(scene.subScenes)) scene.subScenes = [];
+            if (!scene.subScenes.length) scene.subScenes.push(createSubScene(scene, 'Sub-scene 1'));
+            scene.subScenes[scene.subScenes.length - 1].messageAnchors.push(...unassigned.map(item => ({ ...item })));
+            changed = true;
+            changedSceneIds.add(scene.id);
+        }
     }
 
     const changedChapterIds = new Set();
