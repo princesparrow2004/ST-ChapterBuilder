@@ -78,3 +78,11 @@ test('existing installs migrate the former adaptive defaults to per-message asse
     assert.match(indexSource, /if \(Number\(settings\.dailyRequestLimit\) === 80\) settings\.dailyRequestLimit = 1000/);
     assert.match(indexSource, /if \(Number\(settings\.dailyTokenLimit\) === 80000\) settings\.dailyTokenLimit = 1000000/);
 });
+
+test('full scan protects explicit markers and validates anchors before mutating stored scenes', async () => {
+    const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const scan = indexSource.slice(indexSource.indexOf('async function scanCurrentChat'), indexSource.indexOf('async function regenerateArchivedChapter'));
+    assert.match(scan, /const protectedResults = batchResults\.map/);
+    assert.match(scan, /return local\.confidence >= 0\.99 \? local : decision/);
+    assert.ok(scan.indexOf('const messageRecords = messages.map') < scan.indexOf('state.scenes = state.scenes.filter'));
+});
