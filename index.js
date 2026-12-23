@@ -11,6 +11,7 @@ import {
     detectBoundary,
     ensureActiveStructure,
     ensureMessageAnchors,
+    fingerprintMessage,
     failChapterClosing,
     normalizeState,
     reconcileState,
@@ -570,16 +571,85 @@ async function scanCurrentChat() {
     const context = getContext();
     if (!Array.isArray(context.chat) || !context.chat.length) throw new Error('There are no messages to scan in this chat.');
     const token = currentChatToken();
+
+    // Preserve chapter-level anchors before reconciliation. Older builds and
+    // interrupted migrations can leave valid chapter anchors while scene
+    // membership is incomplete; rebuilding from scenes first would erase them.
+    const preScanState = structuredClone(getState());
     const anchors = persistAnchorChanges();
     const reconciled = reconcileState(getState(), context.chat);
     const state = reconciled.state;
-    updateChapterAnchorsFromScenes(state);
 
     let chapter = state.chapters.find(item => item.id === state.activeChapterId && item.status === 'active');
     if (!chapter) chapter = ensureActiveStructure(state).chapter;
-    const chapterAnchorIds = new Set(chapter.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref.id));
-    const messages = context.chat.filter(message => chapterAnchorIds.has(message?.extra?.chapterBuilderAnchor));
-    if (!messages.length) throw new Error('The active chapter has no resolvable source messages to scan.');
+    const previousChapter = preScanState.chapters.find(item => item.id === chapter.id);
+    const chapterAnchorRefs = chapter.messageAnchors.map(ref => ref);
+    const storedRefs = [
+        ...(previousChapter?.messageAnchors ?? []),
+        ...chapterAnchorRefs,
+        ...chapter.sceneIds.flatMap(sceneId => state.scenes.find(scene => scene.id === sceneId)?.messageAnchors ?? []),
+    ];
+    const ids = new Set();
+    const fingerprints = new Set();
+    for (const ref of storedRefs) {
+        const id = typeof ref === 'string' ? ref : ref?.id;
+        const fingerprint = typeof ref === 'object' ? ref?.fingerprint : null;
+        if (id) ids.add(id);
+        if (typeof fingerprint === 'string' && fingerprint) fingerprints.add(fingerprint);
+    }
+
+    // Recover an anchor only from an exact, unique fingerprint match. Never
+    // guess between duplicate messages; leave ambiguous records untouched.
+    const resolvedMessages = new Set();
+    for (const message of context.chat) {
+        if (ids.has(message?.extra?.chapterBuilderAnchor)) resolvedMessages.add(message);
+    }
+    const byFingerprint = new Map();
+    for (const message of context.chat) {
+        const fingerprint = fingerprintMessage(message);
+        if (!fingerprints.has(fingerprint)) continue;
+        const matches = byFingerprint.get(fingerprint) ?? [];
+        matches.push(message);
+        byFingerprint.set(fingerprint, matches);
+    }
+    for (const ref of storedRefs) {
+        const id = typeof ref === 'string' ? ref : ref?.id;
+        const fingerprint = typeof ref === 'object' ? ref?.fingerprint : null;
+        if (!id || !fingerprint) continue;
+        const matches = byFingerprint.get(fingerprint) ?? [];
+        if (matches.length !== 1) continue;
+        const message = matches[0];
+        message.extra ??= {};
+        const generatedId = message.extra.chapterBuilderAnchor;
+        const currentRecord = anchors.records.get(generatedId);
+        message.extra.chapterBuilderAnchor = id;
+        if (generatedId && generatedId !== id) anchors.records.delete(generatedId);
+        anchors.records.set(id, {
+            id,
+            fingerprint: fingerprintMessage(message),
+            index: currentRecord?.index ?? context.chat.indexOf(message),
+        });
+        resolvedMessages.add(message);
+    }
+
+    // Include genuinely unassigned transcript messages in the active chapter.
+    // This repairs chats whose transcript predates anchor initialization while
+    // keeping messages already owned by another chapter in their existing place.
+    appendUnassignedMessages(state, anchors.records, context.chat);
+    const sceneOwnedIds = new Set(chapter.sceneIds.flatMap(sceneId =>
+        state.scenes.find(scene => scene.id === sceneId)?.messageAnchors.map(ref => typeof ref === 'string' ? ref : ref?.id) ?? []
+    ));
+    const chapterIds = new Set([...ids, ...sceneOwnedIds]);
+    const messages = context.chat.filter(message =>
+        resolvedMessages.has(message) ||
+        chapterIds.has(message?.extra?.chapterBuilderAnchor)
+    );
+    if (!messages.length) {
+        const totalAnchors = storedRefs.length;
+        const chatAnchors = context.chat.filter(message => typeof message?.extra?.chapterBuilderAnchor === 'string').length;
+        throw new Error(`No source messages could be resolved for "${chapter.title}". Stored chapter/scene anchors: ${totalAnchors}; chat messages: ${context.chat.length}; messages with ChapterBuilder anchors: ${chatAnchors}. Existing summaries and assignments were left unchanged.`);
+    }
+    updateChapterAnchorsFromScenes(state);
 
     // Reassess the existing active chapter. Do not change scene membership until
     // every batch has returned a complete, validated decision set.

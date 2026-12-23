@@ -20,6 +20,13 @@ try {
         style.textContent = styles;
         document.head.append(style);
         const originalGetContext = window.SillyTavern.getContext;
+        const scanErrors = [];
+        const scanSuccesses = [];
+        window.toastr = {
+            ...(window.toastr ?? {}),
+            error: message => scanErrors.push(String(message)),
+            success: message => scanSuccesses.push(String(message)),
+        };
         let anchorCounter = 0;
         const transcript = [
             { name: 'User', is_user: true, mes: 'The party enters the old city.', extra: { chapterBuilderAnchor: 'old-1' } },
@@ -101,7 +108,13 @@ try {
         } : null;
 
         document.querySelector('[data-action="scan-now"]')?.click();
-        await new Promise(resolve => setTimeout(resolve, 25));
+        // A full scan validates batches, persists rebuilt assignments, and then
+        // refreshes scene summaries. Wait for the rebuilt state instead of a
+        // fixed 25ms that can observe the pre-scan panel on slower CI runners.
+        const scanStartedAt = Date.now();
+        while (!scanSuccesses.some(message => message.includes('Full rescan complete')) && Date.now() - scanStartedAt < 15000) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
         const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
         if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
         document.querySelector('[data-action="test-summary-connection"]')?.click();
@@ -189,6 +202,8 @@ try {
         }));
         const output = {
             initialStatusText: document.querySelector('#chapterbuilder-panel [data-status]')?.textContent ?? '',
+            scanErrors,
+            scanSuccesses,
             toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
