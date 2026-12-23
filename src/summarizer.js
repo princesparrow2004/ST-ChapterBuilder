@@ -251,11 +251,11 @@ export function createSummarizer({
             const prompt = [
                 'Classify the current message against the recent prior context in an ongoing fictional chat. Assess every message independently; do not require a keyword cue.',
                 'Return JSON only: {"scene": boolean, "chapter": boolean, "subScene": boolean, "presenceChanges": [{"character": string, "action": "enters"|"leaves"}], "reason": string, "confidence": number}.',
-                'A chapter boundary must also be a scene boundary. Create a top-level scene boundary when the physical location changes, the current task/objective is completed, or a clearly separate task/sequence begins. Ordinary movement within one location or steps within the same objective are not automatically new scenes. A subScene boundary is required when a character physically enters or leaves the current shared location, even if the task remains the same. Return one presenceChanges item for each actual entrance/departure. A character merely mentioned, remembered, discussed, named in a letter, heard remotely, described in backstory, or stated to be deceased is NOT physically present and is NOT entering/leaving. Track the current story timeline, not flashbacks or historical references. Do not omit a clear location/task change merely because the message lacks words like arrives or later. Be precise and use the recent context to resolve pronouns and continuity.'
+                'A chapter boundary must also be a scene boundary. Create a top-level scene boundary when the physical location changes, the current task/objective is completed, or a clearly separate task/sequence begins. Ordinary movement within one location or steps within the same objective are not automatically new scenes. A subScene boundary is required when a character physically enters or leaves the current shared location, even if the task remains the same. Return one presenceChanges item for each actual entrance/departure. A character merely mentioned, remembered, discussed, named in a letter, heard remotely, described in backstory, or stated to be deceased is NOT physically present and is NOT entering/leaving. Track the current story timeline, not flashbacks or historical references. Do not omit a clear location/task change merely because the message lacks words like arrives or later. Be precise and use the recent context to resolve pronouns and continuity.',
                 'SCENARIO AWARENESS (lorebook/entity hints only; this is not conversation history):',
                 String(scenarioHints ?? '').slice(0, 2400),
                 'RECENT PRIOR CONTEXT (oldest to newest; use it only to understand continuity):',
-                (Array.isArray(previousMessage) ? previousMessage : previousMessage ? [previousMessage] : []).map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-1400)}`).join('\\n\\n'),
+                (Array.isArray(previousMessage) ? previousMessage : previousMessage ? [previousMessage] : []).map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-1400)}`).join('\n\n'),
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
             ].join('\n\n');
@@ -301,10 +301,10 @@ export function createSummarizer({
                 'SCENARIO HINTS (not conversation history):',
                 String(scenarioHints ?? '').slice(0, 1800),
                 'PRIOR CONTEXT:',
-                prior.map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-900)}`).join('\\n\\n'),
+                prior.map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-900)}`).join('\n\n'),
                 'CURRENT MESSAGES (indexes are zero-based within this batch):',
-                messages.map((item, index) => `[current ${index}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(0, 1800)}`).join('\\n\\n'),
-            ].join('\\n\\n');
+                messages.map((item, index) => `[current ${index}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(0, 1800)}`).join('\n\n'),
+            ].join('\n\n');
             const result = await runGeneration('boundary-assessment', prompt, 'You are a precise narrative continuity classifier. Follow the JSON schema exactly.');
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed during batch boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
