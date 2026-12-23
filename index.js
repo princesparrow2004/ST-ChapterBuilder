@@ -1079,7 +1079,14 @@ function installRuntime() {
             isCurrentChat: token => generation === lifecycleGeneration && isCurrentChat(token),
             generate: generateWithConfiguredConnection,
             getSystemPrompt: (kind, fallback) => { const s = getSettings(); return kind === 'boundary-assessment' ? (s.boundarySystemPrompt || fallback) : (s.summarySystemPrompt || fallback); },
-            onStatus: status => {
+            onStatus: async status => {
+                if (status.type === 'chapter-archived' || status.type === 'chapter-regeneration-complete') {
+                    try { await syncArchivedMessageVisibility(status.id); }
+                    catch (error) {
+                        console.error('[ChapterBuilder] Could not hide summarized chapter messages.', error);
+                        notify('Chapter summary is ready, but message hiding failed. Original messages remain available.', 'warning');
+                    }
+                }
                 const root = document.getElementById('chapterbuilder-panel');
                 const label = root?.querySelector('[data-queue-status]');
                 if (label) label.textContent = status.type.replaceAll('-', ' ');
