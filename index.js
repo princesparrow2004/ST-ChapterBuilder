@@ -554,7 +554,11 @@ async function scanCurrentChat() {
             batchResults = batch.map((message, index) => detectBoundary(message, index ? batch[index - 1] : prior.at(-1)));
         }
         if (!isCurrentChat(token)) throw new Error('Chat changed during manual scan.');
-        decisions.push(...batchResults);
+        const protectedResults = batchResults.map((decision, index) => {
+            const local = detectBoundary(batch[index], index ? batch[index - 1] : prior.at(-1));
+            return local.confidence >= 0.99 ? local : decision;
+        });
+        decisions.push(...protectedResults);
         const progress = Math.min(offset + batch.length, messages.length);
         const label = document.querySelector('#chapterbuilder-panel [data-queue-status]');
         if (label) label.textContent = 'assessed ' + progress + '/' + messages.length + ' messages';
