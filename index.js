@@ -643,7 +643,8 @@ function renderPanel() {
     const usage = getSettings().usage;
     const usageLabel = root.querySelector('[data-usage-status]');
     if (usageLabel) usageLabel.textContent = `Today: ${usage.requests} requests · ~${usage.estimatedTokens.toLocaleString()} tokens · ₹${(usage.estimatedCost || 0).toFixed(4)} estimated`;
-    status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'}`;
+    const subSceneCount = state.scenes.reduce((total, scene) => total + (scene.subScenes?.length ?? 0), 0);
+    status.textContent = `${state.chapters.length} ${state.chapters.length === 1 ? 'chapter' : 'chapters'} · ${state.scenes.length} ${state.scenes.length === 1 ? 'scene' : 'scenes'} · ${subSceneCount} sub-scenes`;
     list.replaceChildren();
     for (const chapter of state.chapters) {
         const item = document.createElement('section');
@@ -715,6 +716,27 @@ function renderPanel() {
             sceneDetails.textContent = detailParts.join(' · ');
             sceneItem.append(sceneTitle, sceneText);
             if (detailParts.length) sceneItem.append(sceneDetails);
+            const subSceneList = document.createElement('div');
+            subSceneList.className = 'cb-subscene-list';
+            for (const [subIndex, subScene] of (scene.subScenes ?? []).entries()) {
+                const subItem = document.createElement('div');
+                subItem.className = 'cb-subscene';
+                const subTitle = document.createElement('strong');
+                subTitle.textContent = `${subIndex + 1}. ${subScene.title}`;
+                const subSummary = document.createElement('p');
+                subSummary.textContent = subScene.summary || 'Sub-scene summary pending.';
+                const subDetails = document.createElement('small');
+                const subParts = [
+                    `${subScene.messageAnchors.length} anchored messages`,
+                    subScene.charactersPresent?.length ? `Present: ${subScene.charactersPresent.join(', ')}` : '',
+                    subScene.charactersMentioned?.length ? `Mentioned: ${subScene.charactersMentioned.join(', ')}` : '',
+                    subScene.presenceTransitions?.length ? `Entrances/exits: ${subScene.presenceTransitions.map(change => `${change.character} ${change.action}`).join('; ')}` : '',
+                ].filter(Boolean);
+                subDetails.textContent = subParts.join(' · ');
+                subItem.append(subTitle, subSummary, subDetails);
+                subSceneList.append(subItem);
+            }
+            if (subSceneList.childElementCount) sceneItem.append(subSceneList);
             const sceneActions = document.createElement('div');
             sceneActions.className = 'cb-actions';
             if (scene.messageAnchors.length) addAction(sceneActions, scene.summary ? 'Regenerate scene summary' : 'Generate scene summary', () => runtime.summarizer.summarizeScene(scene.id).then(() => { notify('Scene summary generated.', 'success'); renderPanel(); }));
