@@ -101,7 +101,15 @@ try {
         } : null;
 
         document.querySelector('[data-action="scan-now"]')?.click();
-        await new Promise(resolve => setTimeout(resolve, 25));
+        // A full scan validates batches, persists rebuilt assignments, and then
+        // refreshes scene summaries. Wait for the rebuilt state instead of a
+        // fixed 25ms that can observe the pre-scan panel on slower CI runners.
+        const scanStartedAt = Date.now();
+        while (Date.now() - scanStartedAt < 10000) {
+            const scannedState = context.chatMetadata.stChapterBuilder;
+            if (scannedState?.scenes?.filter(scene => scene.chapterId === scannedState.activeChapterId).length >= 2) break;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
         const summaryProfileSelect = document.querySelector('[data-setting="summaryProfileId"]');
         if (summaryProfileSelect) { summaryProfileSelect.value = 'profile-summary'; summaryProfileSelect.dispatchEvent(new Event('change', { bubbles: true })); }
         document.querySelector('[data-action="test-summary-connection"]')?.click();
