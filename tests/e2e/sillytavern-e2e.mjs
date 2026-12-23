@@ -20,6 +20,8 @@ try {
         style.textContent = styles;
         document.head.append(style);
         const originalGetContext = window.SillyTavern.getContext;
+        const scanErrors = [];
+        window.toastr = { ...(window.toastr ?? {}), error: message => scanErrors.push(String(message)) };
         let anchorCounter = 0;
         const transcript = [
             { name: 'User', is_user: true, mes: 'The party enters the old city.', extra: { chapterBuilderAnchor: 'old-1' } },
@@ -197,6 +199,7 @@ try {
         }));
         const output = {
             initialStatusText: document.querySelector('#chapterbuilder-panel [data-status]')?.textContent ?? '',
+            scanErrors,
             toolbarWidth: Math.round(toolbar?.getBoundingClientRect().width ?? 0),
             toolbarColumns: getComputedStyle(toolbar).gridTemplateColumns,
             toolbarButtons,
