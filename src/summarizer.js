@@ -103,14 +103,53 @@ export function createSummarizer({
             if (!scene || !scene.messageAnchors.length) return null;
             onStatus({ type: 'scene-summary-start', id: sceneId });
             const sceneAnchors = [...scene.messageAnchors];
-            const result = await summarizeAnchors(sceneAnchors, `scene "${scene.title}"`, chatToken);
-            if (!isCurrentChat(chatToken)) return null;
+            const subSceneSnapshots = (scene.subScenes ?? []).map(item => ({
+                id: item.id,
+                title: item.title,
+                anchors: [...item.messageAnchors],
+            }));
+            const subSceneResults = [];
+            for (const sub of subSceneSnapshots) {
+                if (!sub.anchors.length) continue;
+                const result = await summarizeAnchors(sub.anchors, `sub-scene "${sub.title}" within scene "${scene.title}"`, chatToken);
+                subSceneResults.push({ ...sub, result });
+            }
             const latest = getState();
             const target = latest.scenes.find(x => x.id === sceneId);
             if (!target) return null;
             const currentSceneAnchors = target.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id);
             const expectedSceneAnchors = sceneAnchors.map(ref => resolveStoredAnchor(ref)?.id);
             if (JSON.stringify(currentSceneAnchors) !== JSON.stringify(expectedSceneAnchors)) throw new Error('Scene membership changed during summary generation; the result was discarded.');
+            for (const snapshot of subSceneSnapshots) {
+                const current = target.subScenes?.find(item => item.id === snapshot.id);
+                const currentIds = current?.messageAnchors.map(ref => resolveStoredAnchor(ref)?.id) ?? [];
+                const expectedIds = snapshot.anchors.map(ref => resolveStoredAnchor(ref)?.id);
+                if (!current || JSON.stringify(currentIds) !== JSON.stringify(expectedIds)) throw new Error('Sub-scene membership changed during summary generation; the result was discarded.');
+            }
+            for (const item of subSceneResults) {
+                const sub = target.subScenes.find(value => value.id === item.id);
+                sub.summary = item.result.summary;
+                if (item.result.title) sub.title = item.result.title;
+                for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'location', 'storyTime']) {
+                    sub[field] = item.result[field] ?? (Array.isArray(sub[field]) ? [] : '');
+                }
+                sub.updatedAt = Date.now();
+            }
+            const rollup = subSceneResults.map((item, index) => [
+                `## ${index + 1}. ${item.title}`,
+                `Summary: ${item.result.summary}`,
+                `Present characters: ${item.result.charactersPresent.join(', ') || 'unknown'}`,
+                `Mentioned characters: ${item.result.charactersMentioned.join(', ') || 'unknown'}`,
+                `Presence changes: ${item.result.presenceChanges.join('; ') || 'none recorded'}`,
+                `Location: ${item.result.location || 'unknown'}`,
+                `Story time: ${item.result.storyTime || 'unknown'}`,
+                `Events: ${item.result.events.join('; ') || 'none recorded'}`,
+                `Unresolved threads: ${item.result.unresolvedThreads.join('; ') || 'none recorded'}`,
+            ].join('\\n')).join('\\n\\n');
+            const result = subSceneResults.length
+                ? await generateSummary(`Create a concise parent scene rollup from these ordered sub-scene summaries. Preserve the sequence of entrances/exits and who was present in each sub-scene. Do not flatten away presence changes or attribute events to absent characters.\\n\\n${rollup}\\n\\nReturn JSON only with keys title, summary, charactersPresent, charactersMentioned, presenceChanges, location, storyTime, events, and unresolvedThreads.`, chatToken)
+                : await summarizeAnchors(sceneAnchors, `scene "${scene.title}"`, chatToken);
+            if (!isCurrentChat(chatToken)) return null;
             target.summary = result.summary;
             if (result.title) target.title = result.title;
             for (const field of ['charactersPresent', 'charactersMentioned', 'presenceChanges', 'events', 'unresolvedThreads', 'location', 'storyTime']) target[field] = result[field] ?? (Array.isArray(target[field]) ? [] : '');
