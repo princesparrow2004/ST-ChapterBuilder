@@ -27,6 +27,12 @@
 ## 2. Scene detection and lifecycle
 
 - [ ] Identify scene-boundary signals: location changes, time jumps, participant changes, explicit scene breaks, and meaningful narrative transitions.
+- [ ] Model each scene as a coherent narrative task/sequence, with ordered **sub-scenes** for changes in who is physically present. A confirmed character entrance or exit starts a new sub-scene within the current scene; do not create a new top-level scene solely because someone enters or leaves.
+- [ ] Track the present-character set per sub-scene, distinguishing actual entrances/exits from characters merely being mentioned, referenced remotely, or discussed in narration. Preserve the transition point using stable message anchors so character-specific secrets and who-knows-what context remain correctly scoped.
+- [ ] End the current top-level scene and begin the next scene when its narrative task/objective is completed, the group moves to a different location, or a clearly separate task/sequence begins. A location change is a top-level scene boundary even if most characters remain present.
+- [ ] Treat time jumps and explicit scene breaks as candidate top-level scene boundaries; use narrative continuity to decide whether a time jump continues the same task or starts a distinct scene.
+- [ ] Store sub-scene summaries/metadata separately from the parent scene summary; roll them up into the parent scene without losing entrance/exit order, character presence, or secret-relevant context. Chapter summaries must then roll up the parent scenes.
+- [ ] Make the hierarchy explicit: **chapter → scene → sub-scene → anchored messages**. Do not flatten sub-scenes back into one undifferentiated event list when generating scene or chapter summaries.
 - [ ] Use recent conversational context to distinguish a genuine scene transition from an ordinary action or character movement.
 - [ ] Detect a likely boundary automatically without requiring the user to close every scene manually.
 - [ ] Assess every newly added or changed message for possible scene-boundary evidence; this per-message assessment must not require an LLM call if a cheaper local check is sufficient.
@@ -176,6 +182,11 @@
 ## 10. Testing and release gates
 
 - [ ] Unit-test scene boundary detection and false-positive cases.
+- [ ] Regression-test character entrances and exits: each confirmed arrival/departure starts a new sub-scene, updates the present-character set, preserves stable anchors, and does not incorrectly create a new top-level scene.
+- [ ] Regression-test completed tasks and location changes: each confirmed task completion or location transition closes the current top-level scene and starts the next scene, while preserving chapter membership and chronological order.
+- [ ] Test that merely mentioning a character, a remote communication, an uncertain entrance/exit, or a brief movement within one location does not create spurious sub-scenes/scenes.
+- [ ] Test sub-scene → scene → chapter summary rollups for preservation of secrets/context, character presence transitions, event order, and unresolved tasks.
+- [ ] Test high-frequency character changes and long conversations under configured request/token budgets; verify local checks, batching/caching, LLM escalation, and hard-limit behavior without silently skipping required boundary assessments.
 - [ ] Unit-test summary metadata validation and chapter grouping.
 - [ ] Test message-to-scene mapping after edits, swipes, regenerations, deletions, and reloads.
 - [ ] Test immutable anchor validation when `mesid` indexes shift.
