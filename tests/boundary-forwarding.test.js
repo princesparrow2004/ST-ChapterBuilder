@@ -37,3 +37,23 @@ test('boundary classifier distinguishes top-level scene changes from sub-scene p
     assert.match(indexSource, /boundary\.subScene && activeScene/);
     assert.match(indexSource, /recordCharacterPresenceTransition\(state, activeScene\.id, nextSubScene\.id/);
 });
+
+test('automatic boundary assessment defaults to every message with a substantial configurable budget', async () => {
+    const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const settingsSource = await readFile(new URL('../settings.html', import.meta.url), 'utf8');
+    assert.match(indexSource, /assessmentMode: 'every-message'/);
+    assert.match(indexSource, /maxAssessmentsPerHour: 120/);
+    assert.match(indexSource, /dailyRequestLimit: 1000/);
+    assert.match(indexSource, /dailyTokenLimit: 1000000/);
+    assert.match(indexSource, /settings\.maxAssessmentsPerHour > 0 && assessmentTimes\.length >= settings\.maxAssessmentsPerHour/);
+    assert.match(indexSource, /context\.chat\.slice\(Math\.max\(0, context\.chat\.length - 9\), context\.chat\.length - 1\)/);
+    assert.match(settingsSource, /Every message \(budget limited\)/);
+    assert.match(settingsSource, /0 = unlimited; max 240/);
+});
+
+test('summary prompts explicitly exclude deceased and merely mentioned people from physical presence', async () => {
+    const summarizerSource = await readFile(new URL('../src/summarizer.js', import.meta.url), 'utf8');
+    assert.match(summarizerSource, /Never list someone who is deceased in the current timeline/);
+    assert.match(summarizerSource, /A name appearing in dialogue, narration, memories, letters, reports, dreams, or backstory is not evidence of physical presence/);
+    assert.match(summarizerSource, /Put absent, deceased, historical, or remotely communicating people in charactersMentioned/);
+});
