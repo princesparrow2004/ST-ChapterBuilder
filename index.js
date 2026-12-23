@@ -15,6 +15,7 @@ import {
     normalizeState,
     reconcileState,
     closeScene,
+    createSubScene, recordCharacterPresenceTransition,
     renameChapter, renameScene, editChapterSummary, editSceneSummary, deleteChapterSummary, deleteSceneSummary,
     reassignScene, splitSceneAtAnchor, mergeScenes, splitChapterBeforeScene, mergeChapters,
 } from './src/core.js';
@@ -27,7 +28,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     automaticDetection: true,
     assessmentMode: 'adaptive',
-    maxAssessmentsPerHour: 8,
+    maxAssessmentsPerHour: 30,
     confirmBoundaries: false,
     chapterSummaryScan: true,
     summaryProfileId: '',
@@ -398,6 +399,8 @@ async function handleNewMessage() {
                 chapter: Boolean(llmBoundary.chapter),
                 reason: llmBoundary.reason || 'LLM boundary assessment',
                 confidence: Number(llmBoundary.confidence) || 0,
+                subScene: Boolean(llmBoundary.subScene),
+                presenceChanges: Array.isArray(llmBoundary.presenceChanges) ? llmBoundary.presenceChanges : [],
             };
         } catch (error) {
             console.debug('[ChapterBuilder] Optional boundary assessment failed; using local signals.', error);
@@ -446,6 +449,13 @@ async function handleNewMessage() {
         return;
     }
 
+    if (settings.automaticDetection && boundary.subScene && activeScene) {
+        const nextSubScene = createSubScene(activeScene);
+        for (const change of boundary.presenceChanges ?? []) {
+            if (!change || typeof change.character !== 'string' || !['enters', 'leaves'].includes(change.action)) continue;
+            recordCharacterPresenceTransition(state, activeScene.id, nextSubScene.id, change.character, change.action, currentAnchor);
+        }
+    }
     addMessageToActiveScene(state, anchorResult.records.get(currentAnchor));
     updateChapterAnchorsFromScenes(state);
     await setState(state);
