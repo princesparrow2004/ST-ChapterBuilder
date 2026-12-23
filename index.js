@@ -11,6 +11,7 @@ import {
     detectBoundary,
     ensureActiveStructure,
     ensureMessageAnchors,
+    fingerprintMessage,
     failChapterClosing,
     normalizeState,
     reconcileState,
