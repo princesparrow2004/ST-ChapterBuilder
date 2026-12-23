@@ -1,6 +1,6 @@
 import { ARCHIVED, CLOSING, fingerprintMessage, parseSummaryOutput, resolveStoredAnchor } from './core.js';
 
-const SYSTEM_PROMPT = 'You are a precise continuity editor for interactive fiction. Summarize only facts supported by the supplied source. Preserve chronology, character identity and presence, relationships, decisions, important events, location/time, and unresolved threads. Never invent missing details. Return JSON with string fields title, summary, location, and storyTime; and string-array fields charactersPresent, charactersMentioned, presenceChanges, events, and unresolvedThreads. Distinguish characters actually present from characters merely mentioned; note entrances/exits in presenceChanges. Use empty strings/arrays when unknown.';
+const SYSTEM_PROMPT = 'You are a strict continuity editor for interactive fiction. Summarize only facts directly supported by the supplied source. The requested unit is one sub-scene, not the entire chapter or story. charactersPresent means characters physically co-located and participating in this specific sub-scene at some point; it does NOT mean every character named in the transcript. Never list someone who is deceased in the current timeline, only remembered, discussed, written about, heard remotely, referenced in backstory, or present only in a different scene. Such people belong in charactersMentioned, not charactersPresent. Do not infer presence from a name appearing in dialogue. If uncertain, omit the person from charactersPresent. Preserve chronology, location/time, decisions, events, and unresolved threads. Never invent missing details. Return JSON with string fields title, summary, location, and storyTime; and string-array fields charactersPresent, charactersMentioned, presenceChanges, events, and unresolvedThreads. Use empty strings/arrays when unknown.';
 
 export function createSummarizer({
     getContext,
@@ -249,13 +249,13 @@ export function createSummarizer({
         return withInternalCallGuard(async () => {
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed before boundary assessment.');
             const prompt = [
-                'Classify whether the second message starts a new scene or chapter in an ongoing fictional chat.',
+                'Classify the current message against the recent prior context in an ongoing fictional chat. Assess every message independently; do not require a keyword cue.',
                 'Return JSON only: {"scene": boolean, "chapter": boolean, "subScene": boolean, "presenceChanges": [{"character": string, "action": "enters"|"leaves"}], "reason": string, "confidence": number}.',
-                'A chapter boundary must also be a scene boundary. A scene boundary is required for a location change or when a distinct task/objective is completed and another begins. A subScene boundary is for an actual character entrance or departure within the same scene; do not create a top-level scene for that alone. A character merely mentioned, remembered, heard remotely, or described elsewhere is NOT entering or leaving. Be conservative and use only clearly supported transitions.',
+                'A chapter boundary must also be a scene boundary. Create a top-level scene boundary when the physical location changes, the current task/objective is completed, or a clearly separate task/sequence begins. Ordinary movement within one location or steps within the same objective are not automatically new scenes. A subScene boundary is required when a character physically enters or leaves the current shared location, even if the task remains the same. Return one presenceChanges item for each actual entrance/departure. A character merely mentioned, remembered, discussed, named in a letter, heard remotely, described in backstory, or stated to be deceased is NOT physically present and is NOT entering/leaving. Track the current story timeline, not flashbacks or historical references. Do not omit a clear location/task change merely because the message lacks words like arrives or later. Be precise and use the recent context to resolve pronouns and continuity.'
                 'SCENARIO AWARENESS (lorebook/entity hints only; this is not conversation history):',
                 String(scenarioHints ?? '').slice(0, 2400),
-                'PREVIOUS MESSAGE:',
-                String(previousMessage?.mes ?? '').slice(-2500),
+                'RECENT PRIOR CONTEXT (oldest to newest; use it only to understand continuity):',
+                (Array.isArray(previousMessage) ? previousMessage : previousMessage ? [previousMessage] : []).map((item, index) => `[prior ${index + 1}] ${item?.name || (item?.is_user ? 'User' : 'Character')}: ${String(item?.mes ?? '').slice(-1400)}`).join('\\n\\n'),
                 'CURRENT MESSAGE:',
                 String(message?.mes ?? '').slice(0, 4000),
             ].join('\n\n');
