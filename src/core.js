@@ -323,8 +323,12 @@ export function splitSubSceneAtAnchor(state, sceneId, anchorId, title = '') {
         else if (item.action === 'leaves') previousPresence.add(item.character);
     }
     source.charactersPresent = [...previousPresence];
-    next.charactersPresent = [...new Set([...previousPresence, ...movedTransitions.filter(item => item.action === 'enters').map(item => item.character)])];
-    for (const item of movedTransitions.filter(item => item.action === 'leaves')) next.charactersPresent = next.charactersPresent.filter(name => name !== item.character);
+    const nextPresence = new Set(previousPresence);
+    for (const item of movedTransitions) {
+        if (item.action === 'enters') nextPresence.add(item.character);
+        else if (item.action === 'leaves') nextPresence.delete(item.character);
+    }
+    next.charactersPresent = [...nextPresence];
     next.location = source.location;
     next.storyTime = source.storyTime;
     source.updatedAt = next.updatedAt = Date.now();
