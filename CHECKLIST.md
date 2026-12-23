@@ -275,6 +275,9 @@
 - [ ] Provide undo/recovery for accidental summary deletion when technically feasible, without retaining duplicate raw transcript text in extension metadata.
 - [ ] Make scene and chapter titles, summaries, metadata, membership, lifecycle state, and summary freshness visible in the browser.
 - [ ] Provide clear manual actions for scene creation, chapter close/archive, scene split/merge/reassignment, chapter split/merge, rename, edit, regenerate, and safe delete.
+- [x] Add safe Delete chapter and Delete scene controls; deletion preserves original transcript messages and blocks scene deletion inside archived chapters to protect their context replacement.
+- [x] Add a confirmation-protected Reset chat control that clears ChapterBuilder organization/summaries and restores messages hidden by ChapterBuilder without deleting transcript content.
+- [x] Automatically hide source messages only after a valid archived chapter summary is committed; preserve pre-existing hidden state and track visibility ownership.
 - [ ] Clearly distinguish an empty summary, a stale summary, a queued summary, a failed summary, and a valid context replacement.
 - [ ] Make failures actionable: show the affected scene/chapter, reason, retry action, and whether the existing context replacement remains valid.
 - [ ] Ensure all controls are keyboard accessible, touch-friendly, disabled appropriately during conflicting operations, and protected against duplicate clicks.
