@@ -308,8 +308,8 @@ export function createSummarizer({
             const result = await runGeneration('boundary-assessment', prompt, 'You are a precise narrative continuity classifier. Follow the JSON schema exactly.');
             if (!isCurrentChat(chatToken)) throw new Error('Chat changed during batch boundary assessment.');
             const raw = typeof result === 'string' ? result : (result?.text ?? result?.content ?? '');
-            const clean = String(raw).replace(/<think\\b[^>]*>[\\s\\S]*?<\\/think>/gi, '').replace(/<reasoning\\b[^>]*>[\\s\\S]*?<\\/reasoning>/gi, '').trim();
-            const match = clean.match(/\\{[\\s\\S]*\\}/);
+            const clean = String(raw).replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '').replace(/<reasoning\b[^>]*>[\s\S]*?<\/reasoning>/gi, '').trim();
+            const match = clean.match(/\{[\s\S]*\}/);
             if (!match) throw new Error('Batch boundary assessment returned no JSON object.');
             const parsed = JSON.parse(match[0]);
             if (!Array.isArray(parsed.results)) throw new Error('Batch boundary assessment omitted its results array.');
