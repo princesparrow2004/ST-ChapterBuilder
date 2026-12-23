@@ -8,12 +8,14 @@ An independent SillyTavern extension that organizes a chat transcript into scene
 - Stable per-message anchors stored in each message's `extra` object; metadata stores anchor references and fingerprints, never duplicated raw transcript text.
 - Message 0 is anchored like every other message.
 - Explicit chapter → scene → sub-scene → anchored-message hierarchy, with legacy-scene migration and stable-anchor reconciliation.
-- Adaptive scene-boundary assessment for location/task transitions and sub-scene assessment for actual character entrances/exits; mere mentions are not treated as physical presence changes.
+- Per-message LLM boundary assessment by default, using recent multi-message context and configurable hourly/daily request and token budgets; local-only and adaptive modes remain available.
+- Batched full-history reassessment for the active chapter. **Scan now rebuilds existing scene/sub-scene assignments from stable anchors** instead of skipping already-assigned messages; every batch must return a complete validated decision set before stored structure changes.
+- Summary prompts distinguish physical presence from mentions, memories, remote communication, backstory, and deceased characters; real-chat accuracy still requires the acceptance test below.
 - Anchored character-presence transitions retained per sub-scene, including across manual splits/merges.
 - Ordered sub-scene summaries generated first and rolled up into parent scene summaries, which then feed chapter summaries.
 - Background scene/chapter summary queue using a selected SillyTavern Connection Manager profile through `ConnectionManagerRequestService`, with the active SillyTavern connection as an explicit fallback.
 - Separate selectable connection profiles and connection-test actions for summaries and boundary assessment; API credentials remain managed by SillyTavern.
-- Manual **Scan now** action to reconcile anchors, process newly unassigned messages, and report local boundary suggestions without silently rewriting existing manual scene assignments.
+- Manual **Scan now** action to reassess every message in the active chapter, rebuild scene/sub-scene assignments from stable anchors, preserve explicit scene markers, and regenerate the resulting scene summaries. Archived chapters are left untouched.
 - Manual scene-summary and active chapter-summary generation, summary editing, regeneration, and deletion. The only valid archived chapter context replacement cannot be deleted.
 - Editable summary and boundary system prompts.
 - Three chapter states only: `active`, `closing`, and `archived`.
