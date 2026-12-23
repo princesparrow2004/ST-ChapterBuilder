@@ -618,7 +618,15 @@ async function scanCurrentChat() {
         if (matches.length !== 1) continue;
         const message = matches[0];
         message.extra ??= {};
+        const generatedId = message.extra.chapterBuilderAnchor;
+        const currentRecord = anchors.records.get(generatedId);
         message.extra.chapterBuilderAnchor = id;
+        if (generatedId && generatedId !== id) anchors.records.delete(generatedId);
+        anchors.records.set(id, {
+            id,
+            fingerprint: fingerprintMessage(message),
+            index: currentRecord?.index ?? context.chat.indexOf(message),
+        });
         resolvedMessages.add(message);
     }
 
