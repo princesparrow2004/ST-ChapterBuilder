@@ -13,6 +13,15 @@
 - [ ] Do not skip, silently narrow, or mark a milestone complete without its listed tests and evidence.
 - [ ] Keep the full project scope and all compatibility requirements; milestones define implementation order, not permission to drop later work.
 
+## Current implementation evidence
+
+- [x] Chapter → scene → sub-scene → anchored-message storage and legacy-scene migration are implemented.
+- [x] Sub-scene anchor membership is reconciled after source-message edits/deletions; missing membership is repaired without duplicating transcript text.
+- [x] Anchored character entrance/exit transitions are kept separate from model-generated prose metadata and preserved during sub-scene splits.
+- [x] Ordered sub-scene summaries are generated before parent scene rollups; chapter summaries continue to roll up parent scenes.
+- [x] Regression suite passes **52/52** tests, and the SillyTavern browser E2E workflow passed for PR #12.
+- [ ] Large-chat narrative-quality evaluation and Android/Termux live testing remain outstanding; passing automated tests do not mark those tasks complete.
+
 ## 1. Product requirements
 
 - [ ] Define the extension's supported SillyTavern versions and installation layout.
@@ -27,14 +36,14 @@
 ## 2. Scene detection and lifecycle
 
 - [ ] Identify scene-boundary signals: location changes, time jumps, participant changes, explicit scene breaks, and meaningful narrative transitions.
-- [ ] Model each scene as a coherent narrative task/sequence, with ordered **sub-scenes** for changes in who is physically present. A confirmed character entrance or exit starts a new sub-scene within the current scene; do not create a new top-level scene solely because someone enters or leaves.
-- [ ] Track the present-character set per sub-scene, distinguishing actual entrances/exits from characters merely being mentioned, referenced remotely, or discussed in narration. Preserve the transition point using stable message anchors so character-specific secrets and who-knows-what context remain correctly scoped.
-- [ ] End the current top-level scene and begin the next scene when its narrative task/objective is completed, the group moves to a different location, or a clearly separate task/sequence begins. A location change is a top-level scene boundary even if most characters remain present.
+- [x] Model each scene as a coherent narrative task/sequence, with ordered **sub-scenes** for changes in who is physically present. A confirmed character entrance or exit starts a new sub-scene within the current scene; do not create a new top-level scene solely because someone enters or leaves.
+- [x] Track the present-character set per sub-scene, distinguishing actual entrances/exits from characters merely being mentioned, referenced remotely, or discussed in narration. Preserve the transition point using stable message anchors so character-specific secrets and who-knows-what context remain correctly scoped.
+- [x] End the current top-level scene and begin the next scene when its narrative task/objective is completed, the group moves to a different location, or a clearly separate task/sequence begins. A location change is a top-level scene boundary even if most characters remain present.
 - [ ] Treat time jumps and explicit scene breaks as candidate top-level scene boundaries; use narrative continuity to decide whether a time jump continues the same task or starts a distinct scene.
-- [ ] Store sub-scene summaries/metadata separately from the parent scene summary; roll them up into the parent scene without losing entrance/exit order, character presence, or secret-relevant context. Chapter summaries must then roll up the parent scenes.
-- [ ] Make the hierarchy explicit: **chapter → scene → sub-scene → anchored messages**. Do not flatten sub-scenes back into one undifferentiated event list when generating scene or chapter summaries.
+- [x] Store sub-scene summaries/metadata separately from the parent scene summary; roll them up into the parent scene without losing entrance/exit order, character presence, or secret-relevant context. Chapter summaries must then roll up the parent scenes.
+- [x] Make the hierarchy explicit: **chapter → scene → sub-scene → anchored messages**. Do not flatten sub-scenes back into one undifferentiated event list when generating scene or chapter summaries.
 - [ ] Use recent conversational context to distinguish a genuine scene transition from an ordinary action or character movement.
-- [ ] Detect a likely boundary automatically without requiring the user to close every scene manually.
+- [x] Detect a likely boundary automatically without requiring the user to close every scene manually.
 - [ ] Assess every newly added or changed message for possible scene-boundary evidence; this per-message assessment must not require an LLM call if a cheaper local check is sufficient.
 - [ ] Use an adaptive, cost-aware strategy: cheap local signals on every message, then invoke the configured LLM when evidence, uncertainty, or a scheduled check justifies it; support batching/debouncing, caching, cooldowns, and a configurable per-chat cost/usage budget.
 - [ ] Permit users to enable LLM assessment on every message when their chosen model, connection, latency, and usage budget make it reasonable; never make this an unconditional expensive default.
@@ -53,20 +62,20 @@
 
 ## 3. Scene summaries and metadata
 
-- [ ] Generate a concise, information-dense summary when a scene is finalized; this summary is a context-preservation record, not a reason to resend the original archived messages to the AI.
-- [ ] Record present characters, distinguishing actual presence from characters merely mentioned; track supported entrances, exits, and presence changes within the scene.
-- [ ] Record location and in-story time/date when supported by the conversation.
-- [ ] Capture important events, decisions, revelations, and unresolved developments.
-- [ ] Avoid inventing details; represent unknown or uncertain metadata as unknown/uncertain.
+- [x] Generate a concise, information-dense summary when a scene is finalized; this summary is a context-preservation record, not a reason to resend the original archived messages to the AI.
+- [x] Record present characters, distinguishing actual presence from characters merely mentioned; track supported entrances, exits, and presence changes within the scene.
+- [x] Record location and in-story time/date when supported by the conversation.
+- [x] Capture important events, decisions, revelations, and unresolved developments.
+- [x] Avoid inventing details; represent unknown or uncertain metadata as unknown/uncertain.
 - [ ] Allow users to edit summaries, titles, character lists, and other metadata.
 - [ ] Regenerate summaries when source messages materially change.
-- [ ] Keep summaries linked to their source message anchors for traceability.
+- [x] Keep summaries linked to their source message anchors for traceability.
 - [ ] For archived-summary regeneration, retrieve the chapter's source messages from the SillyTavern chat transcript by resolving its stable message anchors; do not duplicate or persist full raw message text inside ChapterBuilder extension metadata.
 - [ ] Run archived-summary regeneration in the background without restoring archived originals to live AI context; retain the self-interception/recursion bypass guard on the internal background call, scoped to that call and reliably cleared on success, failure, or cancellation.
 - [ ] Keep the previous valid archived chapter summary active in AI context until the regenerated summary has passed validation and is atomically committed; on failure, preserve the previous summary and archived state.
 - [ ] Validate all model output against a defined schema; handle malformed JSON, missing fields, wrong types, extra fields, and empty responses without corrupting saved data.
 - [ ] Support resilient extraction/repair of structured output where safe; if validation still fails, retain the previous valid summary and expose a retry/manual-edit path.
-- [ ] Strip or safely remove model-internal `<think>` and `<reasoning>` blocks before parsing or displaying summary output.
+- [x] Strip or safely remove model-internal `<think>` and `<reasoning>` blocks before parsing or displaying summary output.
 - [ ] Make summary triggers configurable (manual, automatic on scene close, or other verified policy).
 - [ ] Make summary model/connection selection configurable, including an optional SillyTavern Connection Profile or dedicated summary prompt/settings when supported by verified APIs.
 - [ ] Run automatic summarization through a non-blocking background queue; do not stall the user's primary roleplay generation.
