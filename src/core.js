@@ -311,9 +311,20 @@ export function splitSubSceneAtAnchor(state, sceneId, anchorId, title = '') {
     const anchorIndex = source.messageAnchors.findIndex(ref => resolveStoredAnchor(ref)?.id === anchorId);
     if (anchorIndex <= 0) throw new Error('A sub-scene split needs at least one earlier message.');
     const moved = source.messageAnchors.splice(anchorIndex);
+    const movedIds = new Set(moved.map(ref => resolveStoredAnchor(ref)?.id));
+    const movedTransitions = (source.presenceTransitions ?? []).filter(item => movedIds.has(item.anchorId));
+    source.presenceTransitions = (source.presenceTransitions ?? []).filter(item => !movedIds.has(item.anchorId));
     const next = createSubScene(scene, title);
     next.messageAnchors = moved;
-    next.charactersPresent = [...source.charactersPresent];
+    next.presenceTransitions = movedTransitions;
+    const previousPresence = new Set(source.charactersPresent);
+    for (const item of [...movedTransitions].reverse()) {
+        if (item.action === 'enters') previousPresence.delete(item.character);
+        else if (item.action === 'leaves') previousPresence.add(item.character);
+    }
+    source.charactersPresent = [...previousPresence];
+    next.charactersPresent = [...new Set([...previousPresence, ...movedTransitions.filter(item => item.action === 'enters').map(item => item.character)])];
+    for (const item of movedTransitions.filter(item => item.action === 'leaves')) next.charactersPresent = next.charactersPresent.filter(name => name !== item.character);
     next.location = source.location;
     next.storyTime = source.storyTime;
     source.updatedAt = next.updatedAt = Date.now();
@@ -660,7 +671,11 @@ export function splitSceneAtAnchor(state, sceneId, firstAnchorOfNewScene, title 
             (movedIds.has(resolveStoredAnchor(ref)?.id) ? transferred : remaining).push(ref);
         }
         subScene.messageAnchors = remaining;
-        if (transferred.length) movedSubScenes.push({ ...subScene, id: createId('subscene'), messageAnchors: transferred });
+        if (transferred.length) {
+            const transferredTransitions = (subScene.presenceTransitions ?? []).filter(item => movedIds.has(item.anchorId));
+            subScene.presenceTransitions = (subScene.presenceTransitions ?? []).filter(item => !movedIds.has(item.anchorId));
+            movedSubScenes.push({ ...subScene, id: createId('subscene'), messageAnchors: transferred, presenceTransitions: transferredTransitions });
+        }
     }
     const next = {
         ...scene,
