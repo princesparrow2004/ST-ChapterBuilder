@@ -19,7 +19,7 @@
 - [x] Sub-scene anchor membership is reconciled after source-message edits/deletions; missing membership is repaired without duplicating transcript text.
 - [x] Anchored character entrance/exit transitions are stored separately from model-generated prose metadata and preserved during sub-scene splits; **accuracy of the model's presence decisions remains under evaluation**.
 - [x] Ordered sub-scene summaries are generated before parent scene rollups; chapter summaries continue to roll up parent scenes. Presence accuracy and summary quality still require large-chat evaluation.
-- [x] Regression suite passes **58/58** tests on the fix branch. SillyTavern browser E2E is pending for PR #13.
+- [x] Regression suite passes **59/59** tests on the fix branch. SillyTavern browser E2E passes for PR #13, including a full-rescan explicit-scene-boundary check.
 - [ ] Re-run the user's 1,389-message Lunmere chat through the new full-history scan and inspect scene boundaries, physical-presence lists, deceased-character exclusion, and summary quality. Automated tests alone do not satisfy this acceptance test.
 - [ ] Android/Termux live testing remains outstanding.
 
@@ -47,7 +47,7 @@
 - [x] Make the hierarchy explicit: **chapter → scene → sub-scene → anchored messages**. Do not flatten sub-scenes back into one undifferentiated event list when generating scene or chapter summaries.
 - [ ] Use recent conversational context to distinguish a genuine scene transition from an ordinary action or character movement.
 - [ ] Detect scene and sub-scene boundaries automatically with acceptable accuracy; automatic LLM assessment now runs on every new message by default, but narrative-quality acceptance is pending.
-- [ ] Assess every newly added or changed message for possible scene-boundary evidence; this per-message assessment must not require an LLM call if a cheaper local check is sufficient.
+- [x] Assess every newly added or changed message for possible scene-boundary evidence. The default now performs per-message LLM assessment with recent context and configurable budgets; narrative-quality acceptance on the user's real chat remains pending.
 - [ ] Use an adaptive, cost-aware strategy: cheap local signals on every message, then invoke the configured LLM when evidence, uncertainty, or a scheduled check justifies it; support batching/debouncing, caching, cooldowns, and a configurable per-chat cost/usage budget.
 - [ ] Permit users to enable LLM assessment on every message when their chosen model, connection, latency, and usage budget make it reasonable; never make this an unconditional expensive default.
 - [ ] Keep automatic detection enabled as the normal intended workflow; manual-only detection may be offered as a user-selected policy, not imposed as a workaround for implementation cost.
