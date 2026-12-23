@@ -57,3 +57,14 @@ test('summary prompts explicitly exclude deceased and merely mentioned people fr
     assert.match(summarizerSource, /A name appearing in dialogue, narration, memories, letters, reports, dreams, or backstory is not evidence of physical presence/);
     assert.match(summarizerSource, /Put absent, deceased, historical, or remotely communicating people in charactersMentioned/);
 });
+
+test('Scan now reclassifies existing active-chapter anchors in validated batches', async () => {
+    const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const scan = indexSource.slice(indexSource.indexOf('async function scanCurrentChat'), indexSource.indexOf('async function regenerateArchivedChapter'));
+    assert.match(scan, /chapter\.messageAnchors\.map/);
+    assert.match(scan, /context\.chat\.filter/);
+    assert.match(scan, /runtime\.summarizer\.assessBoundaries\(batch, prior, token/);
+    assert.match(scan, /state\.scenes = state\.scenes\.filter\(scene => scene\.chapterId !== chapter\.id\)/);
+    assert.match(scan, /Previous scene assignments were rebuilt from stable anchors/);
+    assert.doesNotMatch(scan, /if \(id && !assigned\.has\(id\)\)/);
+});
